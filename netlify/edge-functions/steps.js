@@ -3,12 +3,13 @@
 
 // ต้องตรงกับ buildPrompt ใน index.html
 function buildPrompt(hint) {
-  return `You help an 11-year-old Thai child learn to draw the picture in this image.${hint ? ` The subject is probably: ${hint}.` : ""}
+  return `You are a professional drawing instructor teaching an intermediate-to-advanced Thai student. Analyze this reference for a step-by-step drawing lesson.${hint ? ` The subject is probably: ${hint}.` : ""}
 Find the main subject and split it into the parts an artist would draw, then return ONLY JSON:
 {"name":"short Thai name of the subject",
- "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
+ "overall_tip":"1-2 Thai sentences: pose, weight distribution, proportions in heads, camera angle/perspective",
+ "light":{"direction":"top-left|top|top-right|left|right|front|back|bottom","tip":"1-2 Thai sentences: where the light comes from, where the core shadows and cast shadows fall"},
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
- "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}],
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1-2 concise Thai sentences of real technique for this part: underlying shape, angles/tilt, proportion relative to the head, overlaps, line weight, foreshortening"}],
  "construction":{
    "gesture":[[x,y],[x,y],[x,y],[x,y]],
    "head":{"cx":0,"cy":0,"rx":0,"ry":0,"angle":0,"face":"front|left|right|up|down"},
@@ -23,16 +24,16 @@ Rules: box_2d values are integers normalized 0-1000 relative to the image height
 - bones: stick-figure polylines placed exactly on the subject: neck+spine down to the pelvis, a shoulder line, a hip line, each arm (shoulder-elbow-wrist), each leg (hip-knee-ankle); for animals: spine, each leg, tail. Hidden limbs may be skipped.
 - joints: points at shoulders, elbows, wrists, hips, knees, ankles.
 - shapes: 4-12 simple volumes as rotated ellipses that fill the body masses (chest/ribcage, pelvis/belly, upper arms, forearms, thighs, shins, hands, feet; for chibi a small body under a big head).
-- tips: one short friendly Thai sentence for each of the three construction steps.`;
+- tips: one concise Thai sentence of real technique for each of the three construction steps.`;
 }
 
 
 function lineArtPrompt(level) { // ต้องตรงกับ index.html
-  const lv = { easy: "Very simplified: only the big outer outlines and the few most important inner lines.", normal: "Clear outlines plus the main inner lines (face, belt, armor plates), no tiny textures.", detail: "Outlines plus the important inner details, but still clean and easy to trace." }[level] || "";
-  return `Redraw this picture as clean black line art for a children's tracing lesson (like a coloring-book page).
-Keep the main subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
-Pure white background (remove the background scenery). Smooth, continuous, closed black outlines of uniform medium thickness.
-No color, no gray, no shading, no hatching, no texture, no text, no border. ${lv}`;
+  const lv = { easy: "Simplified: big forms and the most important interior lines only.", normal: "Outer contours plus the important interior lines (facial features, clothing folds, overlaps, major planes).", detail: "Full line work: contours, interior structure lines, folds and secondary details." }[level] || "";
+  return `Convert this image into a professional grayscale graphite line drawing of the main subject, as an art instructor would draw it for an advanced drawing lesson.
+Keep the subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
+Use expressive LINE WEIGHT in shades of gray: dark, heavier lines for the outer silhouette, overlaps and contours on the shadow side; lighter, thinner lines for interior details and forms facing the light.
+Line work only: no hatching, no tonal fills, no color, no text, no border. Pure white background (remove the background scenery). ${lv}`;
 }
 const IMAGE_MODELS = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
 async function callLineArt(key, image, level) {
