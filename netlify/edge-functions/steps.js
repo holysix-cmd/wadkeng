@@ -44,6 +44,34 @@ async function callLineArt(key, image, level) {
   throw new Error(lastErr || "no image model available");
 }
 
+function erasePrompt(label, where) { // ต้องตรงกับ index.html
+  return `This is a black line drawing on a white background. Erase ONLY the lines that belong to: ${label}${where ? ` (${where})` : ""}.
+Every other line must stay EXACTLY the same - same position, same size, same thickness, pixel-identical. Fill the erased area with pure white.
+Do not redraw, move, add, simplify or change anything else. Keep the same image size and framing.`;
+}
+async function callImageEdit(key, image, mime, prompt) {
+  const env = Netlify.env.get("GEMINI_IMAGE_MODEL");
+  const models = [...new Set([env, ...IMAGE_MODELS].filter(Boolean))];
+  const body = {
+    contents: [{ parts: [{ inline_data: { mime_type: mime || "image/png", data: image } }, { text: prompt }] }],
+    generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:3" } },
+  };
+  let lastErr = "";
+  for (const m of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body),
+    });
+    if (r.status === 404) { lastErr = `model ${m} not found`; continue; }
+    const j = await r.json();
+    if (!r.ok) throw new Error(j?.error?.message || `Gemini HTTP ${r.status}`);
+    const part = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData || p.inline_data);
+    if (!part) throw new Error("AI ไม่ได้ส่งภาพกลับมา");
+    const d = part.inlineData || part.inline_data;
+    return { image: d.data, mime: d.mimeType || d.mime_type || "image/png", model: m };
+  }
+  throw new Error(lastErr || "no image model available");
+}
+
 const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
 
 async function callGemini(key, image, hint) {
@@ -86,6 +114,8 @@ export default async (req) => {
         if (!input.image || input.image.length > 4_000_000) throw new Error("ภาพไม่ถูกต้องหรือใหญ่เกินไป");
         const out = input.mode === "lineart"
           ? await callLineArt(key, input.image, String(input.level || "normal"))
+          : input.mode === "erase"
+          ? await callImageEdit(key, input.image, input.mime, erasePrompt(String(input.label || "").slice(0, 80), String(input.where || "").slice(0, 120)))
           : await callGemini(key, input.image, String(input.hint || "").slice(0, 60));
         ctrl.enqueue(enc.encode(JSON.stringify({ ok: true, ...out })));
       } catch (e) {
