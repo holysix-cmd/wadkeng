@@ -56,8 +56,8 @@ h2{margin:6px 0 12px;font-size:20px}
 .bwrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
 .paper{position:relative;background:#fff;border-radius:6px;box-shadow:0 4px 18px #0002;touch-action:none;transform-origin:0 0;overflow:hidden}
 .paper>*{position:absolute;inset:0;width:100%;height:100%}
-.paper .refimg{object-fit:contain;opacity:0;pointer-events:none}
 .paper canvas.ghost{opacity:.33;pointer-events:none}
+.paper canvas.guide,.paper canvas.demo,.paper canvas.bg{pointer-events:none}
 .paper svg{pointer-events:none}
 .tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 .tools button{padding:8px 12px;font-size:16px}
@@ -225,7 +225,7 @@ input[type=range]{padding:0;border:0}
       <button class="pri big" id="wGo" onclick="watchGoDraw()">✏️ เริ่มวาดตาม</button>
     </aside>
     <div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:10px">
-      <svg id="wSvg" viewBox="0 0 1000 750" style="background:#fff;border-radius:6px;box-shadow:0 4px 18px #0002;max-width:100%;max-height:100%;width:100%;height:100%"></svg>
+      <canvas id="wCv" width="1500" height="1125" style="background:#fff;border-radius:6px;box-shadow:0 4px 18px #0002;width:min(100%,calc((100vh - 130px)*1.333));aspect-ratio:4/3;height:auto"></canvas>
     </div>
   </div>
 </section>
@@ -470,13 +470,37 @@ function say(t) {
 }
 
 // ======================= Board (กระดาษวาด) =======================
+// ----- วาด path ลง canvas (ใช้ canvas แทน SVG เพื่อไม่ให้โหมดมืดของเบราว์เซอร์กลับสี) -----
+const P2D = new Map();
+function p2d(d) { let p = P2D.get(d); if (!p) { try { p = new Path2D(d); } catch { p = new Path2D(); } P2D.set(d, p); } return p; }
+const SAMP = new Map();
+function samplePath(d) {
+  let s = SAMP.get(d); if (s) return s;
+  s = []; try { mpath().setAttribute("d", d); const L = mpath().getTotalLength(); const n = Math.max(2, Math.ceil(L / 4)); for (let i = 0; i <= n; i++) { const q = mpath().getPointAtLength((L * i) / n); s.push([q.x, q.y]); } s.len = L; } catch { s.len = 0; }
+  SAMP.set(d, s); return s;
+}
+function strokeD(c, k, paths, st) {
+  c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = "round"; c.lineJoin = "round";
+  c.strokeStyle = st.color; c.lineWidth = st.width; c.globalAlpha = st.alpha ?? 1; c.setLineDash(st.dash || []);
+  for (const d of paths) c.stroke(p2d(d)); c.restore();
+}
+function strokePartial(c, k, pts, upto, st) { // วาดเส้นบางส่วน (ตามจุดที่สุ่มไว้)
+  if (upto < 1) return; c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = "round"; c.lineJoin = "round";
+  c.strokeStyle = st.color; c.lineWidth = st.width; c.globalAlpha = st.alpha ?? 1; c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i <= Math.min(upto, pts.length - 1); i++) c.lineTo(pts[i][0], pts[i][1]); c.stroke(); c.restore();
+}
+function penDot(c, k, x, y, color = "#ff7a3d") { c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.fillStyle = color; c.strokeStyle = "#fff"; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 11, 0, 7); c.fill(); c.stroke(); c.restore(); }
+const isCons = (L, i) => !!(L.steps[i].cons || (i === 0 && /โครง/.test(L.steps[i].title)));
+// สีแบบหนังสือสอนวาด
+const TUT = { newC: "#e53935", oldC: "#262633", consC: "#7fa8ff" };
+
 class Board {
   constructor(host, opt = {}) {
     this.host = host; this.opt = opt;
-    host.innerHTML = `<div class="bwrap"><div class="paper"><img class="refimg"><canvas class="ghost"></canvas><canvas class="ink"></canvas><svg class="guide" viewBox="0 0 1000 750" preserveAspectRatio="none"></svg></div></div>`;
+    host.innerHTML = `<div class="bwrap"><div class="paper"><canvas class="bg"></canvas><canvas class="ghost"></canvas><canvas class="ink"></canvas><canvas class="guide"></canvas><canvas class="demo"></canvas></div></div>`;
     this.wrap = host.querySelector(".bwrap"); this.paper = host.querySelector(".paper");
-    this.ink = host.querySelector("canvas.ink"); this.gh = host.querySelector("canvas.ghost");
-    this.svg = host.querySelector("svg"); this.refimg = host.querySelector(".refimg");
+    this.bg = host.querySelector("canvas.bg"); this.ink = host.querySelector("canvas.ink"); this.gh = host.querySelector("canvas.ghost");
+    this.gd = host.querySelector("canvas.guide"); this.dm = host.querySelector("canvas.demo");
     this.ictx = this.ink.getContext("2d"); this.gctx = this.gh.getContext("2d");
     this.strokes = []; this.step = 0; this.eraser = false; this.enabled = true; this.cur = null;
     this.t0 = performance.now(); this.z = { s: 1, x: 0, y: 0 }; this.touches = new Map();
@@ -496,10 +520,19 @@ class Board {
     let w = pw, h = w * 0.75; if (h > ph) { h = ph; w = h / 0.75; }
     this.paper.style.width = w + "px"; this.paper.style.height = h + "px";
     const dpr = Math.min(2, window.devicePixelRatio || 1);
-    for (const c of [this.ink, this.gh]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-    this.k = this.ink.width / W; this.redraw(); this.redrawGhost();
+    for (const c of [this.bg, this.ink, this.gh, this.gd, this.dm]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    this.k = this.ink.width / W; this.drawBg(); this.renderGuide(); this.redraw(); this.redrawGhost();
   }
-  setLesson(L, mode) { this.L = L; this.mode = mode; this.refimg.src = L.ref || ""; this.refimg.style.opacity = SET.showRef && L.ref ? 0.25 : 0; }
+  setLesson(L, mode) {
+    this.L = L; this.mode = mode; this.refImg = null;
+    if (L.ref && SET.showRef) { const im = new Image(); im.onload = () => { this.refImg = im; this.drawBg(); }; im.src = L.ref; }
+    this.drawBg();
+  }
+  drawBg() {
+    if (!this.k) return; const c = this.bg.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "#ffffff"; c.fillRect(0, 0, this.bg.width, this.bg.height);
+    if (this.refImg) { c.globalAlpha = 0.22; c.drawImage(this.refImg, 0, 0, this.bg.width, this.bg.height); c.globalAlpha = 1; }
+  }
   setStep(i) { this.step = i; this.renderGuide(); }
   // ----- guide -----
   visibleSteps() {
@@ -508,57 +541,52 @@ class Board {
     return out;
   }
   renderGuide() {
-    if (!this.L) return;
-    const vis = this.visibleSteps(); let h = "";
+    if (!this.L || !this.k) return;
+    const c = this.gd.getContext("2d"), k = this.k; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.gd.width, this.gd.height);
+    const vis = this.visibleSteps(), op = this.guideOp;
     for (const i of vis) {
-      const curStep = i === this.step;
-      for (const d of this.L.steps[i].paths)
-        h += curStep
-          ? `<path d="${esc(d)}" fill="none" stroke="#ff7a3d" stroke-width="4" stroke-dasharray="12 9" stroke-linecap="round" opacity="${this.guideOp}"/>`
-          : (this.L.steps[i].cons || (i === 0 && /โครง/.test(this.L.steps[i].title)))
-            ? `<path d="${esc(d)}" fill="none" stroke="#b9c0cc" stroke-width="3" stroke-dasharray="8 8" stroke-linecap="round" opacity="${this.guideOp * 0.6}"/>`
-            : `<path d="${esc(d)}" fill="none" stroke="#9aa4b5" stroke-width="3" stroke-linecap="round" opacity="${this.guideOp * 0.45}"/>`;
+      const paths = this.L.steps[i].paths;
+      if (i === this.step) strokeD(c, k, paths, { color: isCons(this.L, i) ? TUT.consC : TUT.newC, width: 4, dash: [12, 9], alpha: op });
+      else if (isCons(this.L, i)) strokeD(c, k, paths, { color: TUT.consC, width: 3, dash: [8, 8], alpha: op * 0.55 });
+      else strokeD(c, k, paths, { color: "#8a90a0", width: 3, alpha: op * 0.5 });
     }
-    // จุดเริ่ม + ลำดับเส้น
-    if (vis.includes(this.step)) {
+    if (vis.includes(this.step)) { // จุดเริ่ม + ลำดับเส้น
+      c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.font = "bold 20px sans-serif"; c.globalAlpha = Math.max(0.6, op);
       this.L.steps[this.step].paths.slice(0, 8).forEach((d, n) => {
-        const p = pathStart(d); if (!p) return;
-        h += `<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}"/><text x="${p[0] + 11}" y="${p[1] - 9}" font-size="20" font-weight="700" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}">${n + 1}</text>`;
+        const s = samplePath(d); if (!s.length) return; const [x, y] = s[0];
+        c.fillStyle = "#2bb673"; c.beginPath(); c.arc(x, y, 9, 0, 7); c.fill(); c.fillText(String(n + 1), x + 11, y - 9);
       });
+      c.restore();
     }
-    h += `<g id="demoG"></g>`;
-    this.svg.innerHTML = h;
   }
   async demo() {
-    if (!this.L) return;
+    if (!this.L || !this.k) return;
     this.demoStop = true; await sleep(30); this.demoStop = false;
-    const g = this.svg.querySelector("#demoG"); if (!g) return;
-    g.innerHTML = "";
-    const NS = "http://www.w3.org/2000/svg";
-    const dps = this.L.steps[this.step].paths;
-    const totLen = dps.reduce((a, d) => a + pathLen(d), 0) || 1, budget = Math.min(12000, 1500 + dps.length * 400);
-    for (const d of dps) {
+    const c = this.dm.getContext("2d"), k = this.k;
+    const dps = this.L.steps[this.step].paths, S = dps.map(samplePath);
+    const totLen = S.reduce((a, s) => a + (s.len || 0), 0) || 1, budget = Math.min(12000, 1500 + dps.length * 400);
+    const st = { color: "#3d7bff", width: 6 };
+    const clear = () => { c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.dm.width, this.dm.height); };
+    for (let j = 0; j < S.length; j++) {
       if (this.demoStop) break;
-      const p = document.createElementNS(NS, "path");
-      p.setAttribute("d", d); p.setAttribute("fill", "none"); p.setAttribute("stroke", "#3d7bff"); p.setAttribute("stroke-width", "6"); p.setAttribute("stroke-linecap", "round");
-      g.appendChild(p);
-      const len = p.getTotalLength() || 1; p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
-      const dot = document.createElementNS(NS, "circle"); dot.setAttribute("r", "11"); dot.setAttribute("fill", "#3d7bff"); g.appendChild(dot);
-      const dur = Math.max(dps.length > 15 ? 90 : 400, Math.min(2500, (len / totLen) * budget));
-      const t0 = performance.now();
+      const pts = S[j]; if (pts.length < 2) continue;
+      const dur = Math.max(dps.length > 15 ? 90 : 400, Math.min(2500, ((pts.len || 1) / totLen) * budget)); const t0 = performance.now();
       await new Promise((res) => {
         const f = (t) => {
           if (this.demoStop) return res();
-          const k = Math.min(1, (t - t0) / dur); p.style.strokeDashoffset = len * (1 - k);
-          const pt = p.getPointAtLength(len * k); dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
-          k < 1 ? requestAnimationFrame(f) : res();
+          const q = clamp((t - t0) / dur, 0, 1), n = Math.round(q * (pts.length - 1));
+          clear(); for (let i = 0; i < j; i++) strokePartial(c, k, S[i], S[i].length, st);
+          strokePartial(c, k, pts, n, st); penDot(c, k, pts[n][0], pts[n][1]);
+          q < 1 ? requestAnimationFrame(f) : res();
         };
         requestAnimationFrame(f);
       });
-      dot.remove(); if (dps.length <= 15) await sleep(150);
+      if (dps.length <= 15) await sleep(150);
     }
-    await sleep(700);
-    if (!this.demoStop) { g.style.transition = "opacity .6s"; g.style.opacity = 0; await sleep(650); g.innerHTML = ""; g.style.opacity = 1; }
+    clear(); if (!this.demoStop) for (let i = 0; i < S.length; i++) strokePartial(c, k, S[i], S[i].length, st);
+    await sleep(800);
+    if (!this.demoStop) { this.dm.style.transition = "opacity .6s"; this.dm.style.opacity = 0; await sleep(650); clear(); this.dm.style.transition = ""; this.dm.style.opacity = 1; }
+    else clear();
   }
   // ----- input -----
   canDraw(e) { return e.pointerType === "pen" || e.pointerType === "mouse" || (e.pointerType === "touch" && SET.finger); }
@@ -678,6 +706,7 @@ async function lessonMenu(id) {
   modal(`<h3>${esc(L.name)}</h3>
   <div class="col">
     <button class="grn big" onclick="closeModal();watchLesson('${id}')">🎬 ดูวาดให้ดูตั้งแต่ต้นจนจบ</button>
+    <button class="big" onclick="closeModal();openSheet('${id}')">📄 แผ่นสอนวาด (ดูทุกขั้น / พิมพ์ได้)</button>
     <button class="pri big" onclick="closeModal();startLearn('${id}','full')">✏️ หัดวาด · ระดับ 1 (มีเส้นนำครบ)</button>
     <button class="big" onclick="closeModal();startLearn('${id}','frame')">✏️ ระดับ 2 (เส้นนำเฉพาะโครง)</button>
     <button class="big" onclick="closeModal();startLearn('${id}','free')">✏️ ระดับ 3 (วาดเองทั้งภาพ)</button>
@@ -872,10 +901,40 @@ function traceEdgeMap(edge) {
     if (mx <= eps) return [pts[0], pts[pts.length - 1]];
     return rdp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(rdp(pts.slice(mi), eps));
   };
+  // ต่อเส้นที่ขาด: ปลายเส้นที่ห่างกัน ≤ 5px และทิศทางไปทางเดียวกัน ให้รวมเป็นเส้นเดียว
+  let P = chains.filter((c) => c.length >= 3).map((c) => c.map((i) => [i % w, (i / w) | 0]));
+  const dirAt = (pts, atEnd) => { const n = pts.length, a = atEnd ? pts[n - 1] : pts[0], b = atEnd ? pts[Math.max(0, n - 6)] : pts[Math.min(n - 1, 5)]; const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy) || 1; return [dx / L, dy / L]; };
+  for (let pass = 0; pass < 3; pass++) {
+    let merged = false;
+    for (let i = 0; i < P.length; i++) {
+      if (!P[i]) continue;
+      for (const endA of [true, false]) {
+        const A = P[i]; if (!A) break; const ea = endA ? A[A.length - 1] : A[0], da = dirAt(A, endA);
+        let best = -1, bd = 26, bEnd = false;
+        for (let j = 0; j < P.length; j++) {
+          if (j === i || !P[j]) continue; const B = P[j];
+          for (const endB of [false, true]) {
+            const eb = endB ? B[B.length - 1] : B[0]; const d2 = (ea[0] - eb[0]) ** 2 + (ea[1] - eb[1]) ** 2; if (d2 >= bd) continue;
+            const db = dirAt(B, endB); if (da[0] * -db[0] + da[1] * -db[1] < 0.3) continue; // ต้องหันเข้าหากัน
+            bd = d2; best = j; bEnd = endB;
+          }
+        }
+        if (best < 0) continue;
+        let B = P[best]; if (bEnd) B = B.slice().reverse();
+        P[i] = endA ? A.concat(B) : B.slice().reverse().concat(A.slice()); // A ต่อท้ายด้วย B / B กลับด้านแล้วต่อหน้า A
+        if (!endA) P[i] = B.slice().reverse().concat(A);
+        P[best] = null; merged = true;
+      }
+    }
+    P = P.filter(Boolean); if (!merged) break;
+  }
+  // ทำให้โค้งเรียบ (Chaikin 2 รอบ คงปลายเส้นไว้)
+  const chaikin = (pts) => { if (pts.length < 3) return pts; const o = [pts[0]]; for (let i = 0; i < pts.length - 1; i++) { const [ax, ay] = pts[i], [bx, by] = pts[i + 1]; o.push([ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25], [ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75]); } o.push(pts[pts.length - 1]); return o; };
   const out = [];
-  for (const ch of chains) {
-    if (ch.length < 4) continue;
-    const pts = rdp(ch.map((i) => [(i % w) * 2, ((i / w) | 0) * 2]), 1.8);
+  for (const raw of P) {
+    if (raw.length < 4) continue;
+    let pts = rdp(raw.map(([x, y]) => [x * 2, y * 2]), 1.6);
+    pts = chaikin(chaikin(pts));
     let len = 0, sx = 0, sy = 0;
     for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
     for (const p of pts) { sx += p[0]; sy += p[1]; }
@@ -1094,9 +1153,8 @@ function stepSvg(L, upto, withRef) {
   return h + `</svg>`;
 }
 function renderGenPreview() {
-  if (C.line && !C.lineUrl) C.lineUrl = C.line.toDataURL("image/jpeg", 0.7);
-  const L = { steps: C.steps, ref: C.line ? C.lineUrl : C.ref };
-  $("#genOut").innerHTML = `<div class="prev-steps">${C.steps.map((s, i) => `<div class="card">${stepSvg(L, i, true)}<div class="t">${i + 1}. ${esc(s.title)}</div><div class="s">${esc(s.text)}</div></div>`).join("")}</div>`;
+  const L = { steps: C.steps };
+  $("#genOut").innerHTML = `<div class="muted" style="margin-bottom:6px">เส้น<b style="color:${TUT.newC}">สีแดง</b> = วาดเพิ่มในขั้นนั้น · สีดำ = วาดไปแล้ว · <b style="color:${TUT.consC}">ประฟ้า</b> = เส้นโครง</div>` + sheetHtml(L);
   $("#genBtns").classList.remove("hidden");
 }
 async function saveLesson() {
@@ -1190,14 +1248,14 @@ function watchToggle() { WT.paused = !WT.paused; $("#wPlay").textContent = WT.pa
 function watchSpeed() { const o = [1, 2, 4, 0.5]; WT.speed = o[(o.indexOf(WT.speed) + 1) % o.length]; $("#wSpeed").textContent = "ความเร็ว " + WT.speed + "x"; }
 function watchVoice() { WT.voice = !WT.voice; $("#wVoice").classList.toggle("on", WT.voice); if (!WT.voice) try { speechSynthesis.cancel(); } catch {} }
 function watchSkip(d) { watchStart(clamp(WT.step + d, 0, WT.L.steps.length - 1)); }
-const isConstruction = (s, i) => s.cons || (i === 0 && /โครง/.test(s.title));
-function watchDrawStatic(upto) {
-  const L = WT.L; let h = "";
-  if (L.ref && SET.showRef) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.15"/>`;
-  for (let i = 0; i < upto; i++) for (const d of L.steps[i].paths) h += isConstruction(L.steps[i], i)
-    ? `<path d="${esc(d)}" fill="none" stroke="#b9c0cc" stroke-width="3" stroke-dasharray="10 8" stroke-linecap="round"/>`
-    : `<path d="${esc(d)}" fill="none" stroke="#2b2b3a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
-  $("#wSvg").innerHTML = h + `<g id="wAnim"></g>`;
+const WK = 1.5; // ความละเอียด canvas ของหน้า watch (1500x1125)
+function wCtx() { return $("#wCv").getContext("2d"); }
+function watchDrawStatic(upto, opt = {}) {
+  const L = WT.L, c = wCtx(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "#fff"; c.fillRect(0, 0, 1500, 1125);
+  for (let i = 0; i < upto; i++) {
+    if (isCons(L, i)) { if (!opt.noCons) strokeD(c, WK, L.steps[i].paths, { color: TUT.consC, width: 3, dash: [10, 8], alpha: opt.consAlpha ?? 0.9 }); }
+    else strokeD(c, WK, L.steps[i].paths, { color: TUT.oldC, width: 5 });
+  }
 }
 async function watchWait(ms, run) {
   let t = 0;
@@ -1207,53 +1265,90 @@ async function watchWait(ms, run) {
 async function watchStart(from) {
   const run = ++WT.run; const L = WT.L; WT.paused = false; $("#wPlay").textContent = "⏸ หยุด";
   try { speechSynthesis.cancel(); } catch {}
-  const NS = "http://www.w3.org/2000/svg";
+  const c = wCtx();
   for (let i = from; i < L.steps.length; i++) {
-    WT.step = i; const s = L.steps[i];
+    WT.step = i; const s = L.steps[i]; const cons = isCons(L, i);
     watchDrawStatic(i);
     $("#wStep").textContent = `ขั้น ${i + 1}/${L.steps.length}`;
     $("#wStepTitle").textContent = `${i + 1}. ${s.title}`; $("#wStepText").textContent = s.text;
     $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="${k === i ? "cur" : k < i ? "ok" : ""}">${k + 1}</span>`).join("");
     if (WT.voice) say(s.title + " " + s.text);
     if (!(await watchWait(700, run))) return;
-    const g = $("#wAnim"); const cons = isConstruction(s, i);
-    const lens = s.paths.map(pathLen); const tot = lens.reduce((a, b) => a + b, 0) || 1;
+    const S = s.paths.map(samplePath); const tot = S.reduce((a, p) => a + (p.len || 0), 0) || 1;
     const budget = clamp(1500 + s.paths.length * 350, 2500, 10000);
-    for (let k = 0; k < s.paths.length; k++) {
-      const p = document.createElementNS(NS, "path");
-      p.setAttribute("d", s.paths[k]); p.setAttribute("fill", "none"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
-      p.setAttribute("stroke", cons ? "#9aa6b8" : "#3d7bff"); p.setAttribute("stroke-width", cons ? "4" : "6");
-      g.appendChild(p);
-      const len = lens[k] || 1; p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
-      const pen = document.createElementNS(NS, "circle"); pen.setAttribute("r", "10"); pen.setAttribute("fill", "#ff7a3d"); g.appendChild(pen);
-      const dur = Math.max(s.paths.length > 20 ? 70 : 300, (len / tot) * budget);
-      let t = 0;
+    const st = cons ? { color: TUT.consC, width: 4 } : { color: TUT.newC, width: 6 };
+    for (let j = 0; j < S.length; j++) {
+      const pts = S[j]; if (pts.length < 2) continue;
+      const dur = Math.max(s.paths.length > 20 ? 70 : 300, ((pts.len || 1) / tot) * budget); let t = 0;
       while (t < dur) {
         if (WT.run !== run) return;
         await new Promise((r) => requestAnimationFrame(r));
         if (WT.paused) continue;
-        t += 16.7 * WT.speed; const q = Math.min(1, t / dur);
-        p.style.strokeDashoffset = len * (1 - q);
-        const pt = p.getPointAtLength(len * q); pen.setAttribute("cx", pt.x); pen.setAttribute("cy", pt.y);
+        t += 16.7 * WT.speed; const n = Math.round(Math.min(1, t / dur) * (pts.length - 1));
+        watchDrawStatic(i);
+        for (let q = 0; q < j; q++) strokePartial(c, WK, S[q], S[q].length, st);
+        strokePartial(c, WK, pts, n, st); penDot(c, WK, pts[n][0], pts[n][1]);
       }
-      pen.remove();
     }
-    if (!(await watchWait(900, run))) return;
+    watchDrawStatic(i); for (const p of S) strokePartial(c, WK, p, p.length, st); // ค้างไว้สีแดงให้เห็นว่าขั้นนี้เพิ่มอะไร
+    if (!(await watchWait(1300, run))) return;
   }
   watchDrawStatic(L.steps.length);
-  if (L.steps.some(isConstruction)) {
+  if (L.steps.some((_, i) => isCons(L, i))) {
     $("#wStepTitle").textContent = "ลบเส้นโครง"; $("#wStepText").textContent = "ลบวงรีเส้นประที่ใช้กะตำแหน่งออก ภาพจะดูสะอาดขึ้น";
     if (WT.voice) say("สุดท้าย ลบเส้นโครงออก");
-    if (!(await watchWait(1200, run))) return;
-    const g = $("#wSvg"); g.querySelectorAll('path[stroke-dasharray]').forEach((p) => { p.style.transition = "opacity 1.2s"; p.style.opacity = 0; });
-    if (!(await watchWait(1400, run))) return;
+    if (!(await watchWait(1000, run))) return;
+    for (let a = 0.9; a >= 0; a -= 0.05) { if (WT.run !== run) return; watchDrawStatic(L.steps.length, { consAlpha: a }); await sleep(60); }
+    watchDrawStatic(L.steps.length, { noCons: true });
   }
   $("#wStep").textContent = "เสร็จแล้ว 🎉"; $("#wStepTitle").textContent = "วาดเสร็จแล้ว! 🎉";
   $("#wStepText").textContent = WT.lessonId ? "กด ✏️ เริ่มวาดตาม เพื่อลองวาดเองทีละขั้น" : "ถ้าชอบลำดับนี้ กดกลับแล้วบันทึกบทเรียนได้เลย";
   $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="ok">${k + 1}</span>`).join("");
   if (WT.voice) say("วาดเสร็จแล้ว");
 }
-
+// ----- แผ่นสอนวาด: ภาพแต่ละขั้น (เส้นใหม่สีแดง เส้นเก่าสีดำ) -----
+function stepImage(L, i, w = 480) {
+  const h = Math.round(w * 0.75), k = w / W, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, w, h);
+  const lastIdx = L.steps.length - 1;
+  for (let j = 0; j <= i; j++) {
+    if (isCons(L, j)) { if (!(i === lastIdx + 1)) strokeD(x, k, L.steps[j].paths, { color: TUT.consC, width: j === i ? 4 : 3, dash: [10, 8], alpha: j === i ? 1 : 0.7 }); }
+    else strokeD(x, k, L.steps[j].paths, j === i ? { color: TUT.newC, width: 7 } : { color: TUT.oldC, width: 5 });
+  }
+  return c;
+}
+function finalImage(L, w = 480) {
+  const h = Math.round(w * 0.75), k = w / W, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, w, h);
+  L.steps.forEach((s, j) => { if (!isCons(L, j)) strokeD(x, k, s.paths, { color: TUT.oldC, width: 5 }); });
+  return c;
+}
+function sheetHtml(L) {
+  return `<div class="prev-steps">${L.steps.map((s, i) => `<div class="card"><img src="${stepImage(L, i).toDataURL("image/png")}" style="width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;background:#fff"><div class="t">${i + 1}. ${esc(s.title)}</div><div class="s">${esc(s.text)}</div></div>`).join("")}
+    <div class="card"><img src="${finalImage(L).toDataURL("image/png")}" style="width:100%;aspect-ratio:4/3;border:1px solid var(--line);border-radius:10px;background:#fff"><div class="t">✅ ลบเส้นโครง เสร็จแล้ว!</div></div></div>`;
+}
+async function openSheet(id) {
+  const L = await DB.get("lessons", id); WT.sheetL = L;
+  modal(`<h3>📄 แผ่นสอนวาด: ${esc(L.name)}</h3><div class="muted" style="margin-bottom:8px">เส้น<b style="color:${TUT.newC}">สีแดง</b> = เส้นที่วาดเพิ่มในขั้นนั้น · เส้นสีดำ = วาดไปแล้ว · <b style="color:${TUT.consC}">เส้นประฟ้า</b> = เส้นโครง</div>
+    ${sheetHtml(L)}<div class="row" style="margin-top:12px"><button onclick="closeModal()">ปิด</button><div class="sp"></div><button class="pri" onclick="saveSheet()">💾 บันทึกเป็นภาพ (พิมพ์ได้)</button></div>`);
+  $("#sheet").style.maxWidth = "1000px";
+}
+async function saveSheet() {
+  const L = WT.sheetL; const n = L.steps.length + 1, cols = 3, cw = 600, ch = 450, pad = 30, th = 90, rows = Math.ceil(n / cols);
+  const c = document.createElement("canvas"); c.width = cols * (cw + pad) + pad; c.height = 120 + rows * (ch + th + pad); const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = "#2b2b3a"; x.font = "bold 54px sans-serif"; x.fillText("วิธีวาด " + L.name, pad, 80);
+  for (let i = 0; i < n; i++) {
+    const cx = pad + (i % cols) * (cw + pad), cy = 120 + Math.floor(i / cols) * (ch + th + pad);
+    const img = i < L.steps.length ? stepImage(L, i, cw) : finalImage(L, cw);
+    x.drawImage(img, cx, cy); x.strokeStyle = "#ddd"; x.lineWidth = 2; x.strokeRect(cx, cy, cw, ch);
+    x.fillStyle = "#e53935"; x.beginPath(); x.arc(cx + 34, cy + 34, 26, 0, 7); x.fill(); x.fillStyle = "#fff"; x.font = "bold 30px sans-serif"; x.textAlign = "center"; x.fillText(String(i + 1), cx + 34, cy + 45); x.textAlign = "left";
+    x.fillStyle = "#2b2b3a"; x.font = "bold 32px sans-serif"; x.fillText(i < L.steps.length ? L.steps[i].title : "เสร็จแล้ว!", cx, cy + ch + 46);
+  }
+  const blob = await new Promise((r) => c.toBlob(r, "image/png")); const file = new File([blob], `แผ่นสอนวาด-${L.name}.png`, { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch { return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+}
 function go2create() { $$(".screen").forEach((x) => x.classList.remove("show")); $("#sc-create").classList.add("show"); }
 function drawWatch() {
   const keep = { L: D.L, mode: D.mode, strokes: D.board.strokes.slice(), step: D.step, scores: D.scores.slice() };
