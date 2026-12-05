@@ -718,7 +718,7 @@ async function lessonMenu(id) {
 async function delLesson(id) { if (!confirm("ลบบทเรียนนี้? (ผลงานยังอยู่ในสมุดผลงาน)")) return; await DB.del("lessons", id); closeModal(); renderHome(); }
 
 // ======================= CREATE (เส้นจากภาพจริง + AI ช่วยแบ่งส่วน) =======================
-const C = { ref: null, b64: null, img: null, rect: null, cv: null, level: "normal", ai: null, mask: null, line: null, chainCache: {}, steps: null, name: "", minLen: null, cutBg: true };
+const C = { ref: null, b64: null, img: null, rect: null, cv: null, level: "normal", ai: null, mask: null, line: null, stage: null, chainCache: {}, steps: null, name: "", minLen: null, cutBg: true };
 const LV = ["easy", "normal", "detail"];
 const LVP = { easy: { sigma: 2.0, pct: 0.86, ink: 24, minLen: 40, maxSteps: 5 }, normal: { sigma: 1.5, pct: 0.8, ink: 18, minLen: 26, maxSteps: 7 }, detail: { sigma: 1.1, pct: 0.75, ink: 13, minLen: 14, maxSteps: 10 } };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -774,7 +774,7 @@ function cropApply(all) {
   x.drawImage(img, sx, sy, sw, sh, dx, dy, w, h);
   C.cv = c; C.rect = { x: dx, y: dy, w, h };
   C.ref = c.toDataURL("image/jpeg", 0.82); C.b64 = C.ref.split(",")[1];
-  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.chainCache = {}; C.steps = null;
+  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.chainCache = {}; C.steps = null;
   $("#pickImg").src = C.ref; $("#pickImg").classList.remove("hidden"); $("#pickBox span").classList.add("hidden");
   $("#btnRecrop").classList.remove("hidden"); $("#btnGen").disabled = false;
   $("#genOut").innerHTML = "กด ✨ สร้างขั้นตอนการวาด"; $("#genBtns").classList.add("hidden"); $("#genCtl").classList.add("hidden");
@@ -1053,7 +1053,107 @@ function getChains() {
   if (!C.chainCache[key]) C.chainCache[key] = extractChains(P, C.cutBg);
   return C.chainCache[key];
 }
+
+// ----- แยกขั้นด้วยการให้ AI ลบทีละส่วนย้อนกลับ (ได้เส้นครบทั้งชิ้น อยู่ถูกขั้น) -----
+function erasePrompt(label, where) { // ต้องตรงกับ netlify/edge-functions/steps.js
+  return `This is a black line drawing on a white background. Erase ONLY the lines that belong to: ${label}${where ? ` (${where})` : ""}.
+Every other line must stay EXACTLY the same - same position, same size, same thickness, pixel-identical. Fill the erased area with pure white.
+Do not redraw, move, add, simplify or change anything else. Keep the same image size and framing.`;
+}
+function whereText(b) {
+  const cx = (b.x0 + b.x1) / 2 / W, cy = (b.y0 + b.y1) / 2 / H;
+  const hz = cx < 0.36 ? "left" : cx > 0.64 ? "right" : "center", vt = cy < 0.36 ? "top" : cy > 0.64 ? "bottom" : "middle";
+  return `in the ${vt}-${hz} area, roughly x ${Math.round((b.x0 / W) * 100)}-${Math.round((b.x1 / W) * 100)}% and y ${Math.round((b.y0 / H) * 100)}-${Math.round((b.y1 / H) * 100)}% of the image`;
+}
+async function imgToCanvas(b64, mime) {
+  const im = new Image(); im.src = `data:${mime || "image/png"};base64,${b64}`; await im.decode();
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  const k = Math.min(W / im.naturalWidth, H / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+  x.drawImage(im, (W - w) / 2, (H - h) / 2, w, h); return c;
+}
+async function aiErase(canvas, label, where) {
+  const b64 = canvas.toDataURL("image/png").split(",")[1];
+  let j;
+  try {
+    const r = await fetch("/api/steps", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "erase", image: b64, mime: "image/png", label, where }) });
+    if (r.status === 404 || r.status === 405) throw Object.assign(new Error("no-func"), { noFunc: true });
+    const t = (await r.text()).trim(); try { j = JSON.parse(t); } catch { throw new Error("ตอบกลับผิดรูปแบบ"); }
+    if (!j.ok) throw new Error(j.error || "AI error");
+  } catch (e) {
+    if (!e.noFunc || !SET.key) throw e;
+    const body = { contents: [{ parts: [{ inline_data: { mime_type: "image/png", data: b64 } }, { text: erasePrompt(label, where) }] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:3" } } };
+    for (const m of ["gemini-3.1-flash-image", "gemini-2.5-flash-image"]) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": SET.key }, body: JSON.stringify(body) });
+      if (r.status === 404) continue; const jj = await r.json(); if (!r.ok) throw new Error(jj?.error?.message || "Gemini " + r.status);
+      const part = (jj.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData || p.inline_data); if (!part) throw new Error("AI ไม่ได้ส่งภาพกลับมา");
+      const d = part.inlineData || part.inline_data; j = { image: d.data, mime: d.mimeType || d.mime_type }; break;
+    }
+    if (!j) throw new Error("ไม่พบรุ่น Gemini ที่แก้ภาพได้");
+  }
+  return imgToCanvas(j.image, j.mime);
+}
+function darkMask(canvas) {
+  const c = document.createElement("canvas"); c.width = EW; c.height = EH; const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#fff"; x.fillRect(0, 0, EW, EH); x.drawImage(canvas, 0, 0, EW, EH);
+  const d = x.getImageData(0, 0, EW, EH).data, m = new Uint8Array(EW * EH);
+  for (let i = 0; i < m.length; i++) if (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2] < 150) m[i] = 1;
+  for (let x2 = 0; x2 < EW; x2++) m[x2] = m[(EH - 1) * EW + x2] = 0; for (let y = 0; y < EH; y++) m[y * EW] = m[y * EW + EW - 1] = 0;
+  return m;
+}
+function dilate(m, r) {
+  const o = new Uint8Array(m.length);
+  for (let y = 0; y < EH; y++) for (let x = 0; x < EW; x++) if (m[y * EW + x]) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < EW && yy < EH) o[yy * EW + xx] = 1; }
+  return o;
+}
+// รวมส่วนที่ติดกันให้เหลือ n กลุ่ม (รวมคู่ที่กรอบเล็กสุดก่อน)
+function groupParts(parts, n) {
+  let g = parts.map((p) => ({ labels: [p.label], tips: [p.tip], box: { ...p.box } }));
+  const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
+  while (g.length > n) {
+    let bi = 0, bv = Infinity; for (let i = 0; i < g.length - 1; i++) { const v = area(g[i].box) + area(g[i + 1].box); if (v < bv) { bv = v; bi = i; } }
+    const a = g[bi], b = g[bi + 1];
+    g.splice(bi, 2, { labels: [...a.labels, ...b.labels], tips: [...a.tips, ...b.tips], box: { x0: Math.min(a.box.x0, b.box.x0), y0: Math.min(a.box.y0, b.box.y0), x1: Math.max(a.box.x1, b.box.x1), y1: Math.max(a.box.y1, b.box.y1) } });
+  }
+  return g;
+}
+async function buildStages() {
+  const parts = (C.ai?.parts || []).map((p) => ({ label: String(p.label || "").slice(0, 30), tip: String(p.tip || "").slice(0, 200), box: toBox(p.box_2d) })).filter((p) => p.box && p.label);
+  if (parts.length < 2 || !C.line) return false;
+  const groups = groupParts(parts, Math.max(2, LVP[C.level].maxSteps - 1));
+  const imgs = new Array(groups.length); imgs[groups.length - 1] = C.line; let cur = C.line;
+  for (let j = groups.length - 1; j >= 1; j--) {
+    loading(true, `AI กำลังแยกขั้นตอน ${groups.length - j}/${groups.length - 1} (ลบ "${groups[j].labels.join(" และ ")}")...`);
+    cur = await aiErase(cur, groups[j].labels.join(" and "), whereText(groups[j].box)); imgs[j - 1] = cur;
+  }
+  // หาเส้นใหม่ของแต่ละขั้น = เส้นในภาพขั้นนี้ ที่ไม่มีในภาพขั้นก่อน
+  const masks = imgs.map(darkMask); const stageEdges = []; let bad = 0;
+  for (let j = 0; j < masks.length; j++) {
+    const m = masks[j];
+    if (j === 0) { stageEdges.push(m.slice()); continue; }
+    const prevD = dilate(masks[j - 1], 2), curD = dilate(m, 2); const e = new Uint8Array(m.length); let lost = 0, prevN = 0;
+    for (let i = 0; i < m.length; i++) { if (m[i] && !prevD[i]) e[i] = 1; if (masks[j - 1][i]) { prevN++; if (!curD[i]) lost++; } }
+    if (prevN && lost / prevN > 0.3) bad++; // ภาพก่อนหน้าไม่ตรงกับภาพนี้ (AI วาดใหม่ทั้งภาพ)
+    stageEdges.push(e);
+  }
+  if (bad > groups.length / 3) { toast("AI แยกขั้นได้ไม่ตรงพอ — ใช้วิธีแบ่งตามตำแหน่งแทน", 3500); return false; }
+  C.stage = { groups, chains: stageEdges.map((e) => traceEdgeMap(e)), urls: imgs.map((c) => c.toDataURL("image/jpeg", 0.7)) };
+  return true;
+}
+function buildStageSteps() {
+  const P = LVP[C.level]; const minLen = C.minLen ?? Math.max(6, Math.round(P.minLen * 0.35));
+  const steps = []; const G = C.stage.groups;
+  const big = G.filter((g) => (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0) > W * H * 0.02);
+  if (big.length) steps.push({ title: "โครงร่างรูปทรง", cons: true, text: `${C.ai?.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของแต่ละส่วนก่อน เส้นพวกนี้จะลบทีหลัง`,
+    paths: big.map((g) => circ(Math.round((g.box.x0 + g.box.x1) / 2), Math.round((g.box.y0 + g.box.y1) / 2), Math.round(((g.box.x1 - g.box.x0) / 2) * 0.95), Math.round(((g.box.y1 - g.box.y0) / 2) * 0.95))) });
+  G.forEach((g, j) => {
+    const ch = C.stage.chains[j].filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
+    if (ch.length) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน", paths: ch.map((c) => chainPath(c.pts)) });
+  });
+  return steps;
+}
 function buildSteps() {
+  if (C.stage) return buildStageSteps();
   const P = LVP[C.level]; const minLen = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
   const ch0 = getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
   // ตัดเส้นที่ซ้อนทับเส้นยาวกว่า
@@ -1117,10 +1217,10 @@ function buildSteps() {
 function recompute() {
   try {
     C.steps = buildSteps();
-    const P = LVP[C.level]; const ml = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
+    const P = LVP[C.level]; const ml = C.minLen ?? (C.stage ? Math.max(6, Math.round(P.minLen * 0.35)) : C.line ? Math.round(P.minLen * 0.5) : P.minLen);
     $("#minLen").value = ml; $("#minLenV").textContent = ml;
     $("#cutBg").disabled = !C.mask || !!C.line;
-    $("#genInfo").textContent = (C.line ? "✏️ ลายเส้นสะอาดจาก AI · " : "เส้นจากภาพจริง · ") + (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
+    $("#genInfo").textContent = (C.stage ? "🧩 AI แยกขั้นด้วยการลบทีละส่วน · " : "") + (C.line ? "✏️ ลายเส้นสะอาดจาก AI · " : "เส้นจากภาพจริง · ") + (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
     renderGenPreview();
   } catch (e) { toast("❌ " + e.message, 3500); }
 }
@@ -1128,11 +1228,11 @@ let mlT = null;
 $("#minLen").oninput = (e) => { C.minLen = +e.target.value; $("#minLenV").textContent = e.target.value; clearTimeout(mlT); mlT = setTimeout(recompute, 150); };
 $("#cutBg").onchange = (e) => { C.cutBg = e.target.checked; loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); };
 $("#btnGen").onclick = () => generate();
-function regen(dir) { C.level = LV[clamp(LV.indexOf(C.level) + dir, 0, 2)]; C.minLen = null; setLevelUI(); loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); }
+function regen(dir) { C.level = LV[clamp(LV.indexOf(C.level) + dir, 0, 2)]; C.minLen = null; setLevelUI(); if (C.stage) { C.stage.groups.length !== Math.max(2, LVP[C.level].maxSteps - 1) && toast("กด 🔄 ให้ AI วาดลายเส้นใหม่ เพื่อแบ่งจำนวนขั้นตามระดับใหม่", 3500); } loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); }
 async function generate() {
   if (!C.b64) return;
   const hint = $("#cName").value.trim();
-  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.chainCache = {}; C.minLen = null;
+  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.chainCache = {}; C.minLen = null;
   if (navigator.onLine) {
     loading(true, "AI กำลังวาดลายเส้นสะอาดและแบ่งส่วนต่าง ๆ... (15–60 วินาที)");
     const [a, l] = await Promise.allSettled([aiAnalyze(hint), aiLineArt(C.level)]);
@@ -1140,6 +1240,8 @@ async function generate() {
     if (l.status === "fulfilled") C.line = l.value;
     else toast("AI ทำลายเส้นไม่สำเร็จ (" + (l.reason?.message || "") + ") — ใช้เส้นจากภาพจริงแทน", 4500);
   }
+  C.stage = null;
+  if (C.line && C.ai) { try { await buildStages(); } catch (e) { C.stage = null; toast("AI แยกขั้นไม่สำเร็จ (" + e.message + ") — ใช้วิธีแบ่งตามตำแหน่งแทน", 4000); } }
   loading(true, "กำลังหาเส้นจากภาพ..."); await sleep(40);
   C.name = hint || C.ai?.name || "ภาพของฉัน"; if (!hint) $("#cName").value = C.name;
   recompute(); loading(false);
