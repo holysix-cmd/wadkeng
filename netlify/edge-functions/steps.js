@@ -35,6 +35,36 @@ Keep the subject in EXACTLY the same pose, position, size and proportions in the
 Use expressive LINE WEIGHT in shades of gray: dark, heavier lines for the outer silhouette, overlaps and contours on the shadow side; lighter, thinner lines for interior details and forms facing the light.
 Line work only: no hatching, no tonal fills, no color, no text, no border. Pure white background (remove the background scenery). ${lv}`;
 }
+const IMAGINE_STYLE = { // ต้องตรงกับ index.html
+  study: "a finished academic graphite pencil study with clear form shading (light, halftone, core shadow, cast shadow)",
+  anime: "a clean anime / manga style pencil illustration with crisp contours and simple cel-like gray shading",
+  chibi: "a cute chibi / super-deformed character pencil drawing (big head, small body) with simple gray shading",
+  real: "a realistic graphite drawing with accurate anatomy and proportions and full tonal range",
+};
+function imaginePrompt(text, style) {
+  return `Create ${IMAGINE_STYLE[style] || IMAGINE_STYLE.study} of: ${text}.
+It will be used as the reference image for a step-by-step drawing lesson, so: one clear main subject, fully visible (nothing cropped), centered and filling about 80% of the frame, in a readable pose with clear silhouette.
+Grayscale graphite on pure white paper, plain white background with no scenery, no frame, no text, no signature, no color. Single strong light source from the top-left.`;
+}
+async function callImagine(key, text, style) {
+  const env = Netlify.env.get("GEMINI_IMAGE_MODEL");
+  const models = [...new Set([env, ...IMAGE_MODELS].filter(Boolean))];
+  const body = { contents: [{ parts: [{ text: imaginePrompt(text, style) }] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:3" } } };
+  let lastErr = "";
+  for (const m of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, {
+      method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body),
+    });
+    if (r.status === 404) { lastErr = `model ${m} not found`; continue; }
+    const j = await r.json();
+    if (!r.ok) throw new Error(j?.error?.message || `Gemini HTTP ${r.status}`);
+    const part = (j.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData || p.inline_data);
+    if (!part) throw new Error("AI ไม่ได้สร้างภาพ (ลองเปลี่ยนคำสั่ง)");
+    const d = part.inlineData || part.inline_data;
+    return { image: d.data, mime: d.mimeType || d.mime_type || "image/png", model: m };
+  }
+  throw new Error(lastErr || "no image model available");
+}
 const IMAGE_MODELS = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
 async function callLineArt(key, image, level) {
   const env = Netlify.env.get("GEMINI_IMAGE_MODEL");
@@ -126,6 +156,12 @@ export default async (req) => {
       const ka = setInterval(() => ctrl.enqueue(enc.encode(" ")), 5000);
       try {
         if (!key) throw new Error("ยังไม่ได้ตั้ง GEMINI_API_KEY ใน Netlify");
+        if (input.mode === "imagine") {
+          const text = String(input.text || "").trim().slice(0, 400);
+          if (!text) throw new Error("ยังไม่ได้พิมพ์คำสั่ง");
+          const out = await callImagine(key, text, String(input.style || "study"));
+          ctrl.enqueue(enc.encode(JSON.stringify({ ok: true, ...out }))); clearInterval(ka); ctrl.close(); return;
+        }
         if (!input.image || input.image.length > 4_000_000) throw new Error("ภาพไม่ถูกต้องหรือใหญ่เกินไป");
         const out = input.mode === "lineart"
           ? await callLineArt(key, input.image, String(input.level || "normal"))
