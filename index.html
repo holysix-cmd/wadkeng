@@ -8,12 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="วาดเก่ง">
 <meta name="theme-color" content="#ff8a4c">
+<meta name="color-scheme" content="light only">
+<meta name="darkreader-lock">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
 <title>วาดเก่ง</title>
 <style>
-:root{--or:#ff8a4c;--or2:#ff6f61;--bl:#3d7bff;--gr:#2bb673;--ink:#2b2b3a;--mut:#7a7f8c;--bg:#fff6ec;--card:#fff;--line:#eadfd2}
+:root{color-scheme:light only;--or:#ff8a4c;--or2:#ff6f61;--bl:#3d7bff;--gr:#2bb673;--ink:#2b2b3a;--mut:#7a7f8c;--bg:#fff6ec;--card:#fff;--line:#eadfd2}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,"Sukhumvit Set","Noto Sans Thai",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 button{font:inherit;border:0;border-radius:14px;padding:10px 16px;background:#fff;color:var(--ink);box-shadow:0 2px 0 var(--line);cursor:pointer;min-height:46px;font-size:17px}
@@ -513,7 +515,9 @@ class Board {
       for (const d of this.L.steps[i].paths)
         h += curStep
           ? `<path d="${esc(d)}" fill="none" stroke="#ff7a3d" stroke-width="4" stroke-dasharray="12 9" stroke-linecap="round" opacity="${this.guideOp}"/>`
-          : `<path d="${esc(d)}" fill="none" stroke="#9aa4b5" stroke-width="3" stroke-linecap="round" opacity="${this.guideOp * 0.45}"/>`;
+          : (this.L.steps[i].cons || (i === 0 && /โครง/.test(this.L.steps[i].title)))
+            ? `<path d="${esc(d)}" fill="none" stroke="#b9c0cc" stroke-width="3" stroke-dasharray="8 8" stroke-linecap="round" opacity="${this.guideOp * 0.6}"/>`
+            : `<path d="${esc(d)}" fill="none" stroke="#9aa4b5" stroke-width="3" stroke-linecap="round" opacity="${this.guideOp * 0.45}"/>`;
     }
     // จุดเริ่ม + ลำดับเส้น
     if (vis.includes(this.step)) {
@@ -904,7 +908,7 @@ Find the main subject and split it into the parts an artist would draw, then ret
  "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
  "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
-Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 4-10 parts that cover the subject (e.g. head, body, arms, legs, cape, weapon), listed in the order an artist should draw them: biggest/central parts first, small accessories last. Boxes must be tight around each part.`;
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.`;
 }
 async function aiAnalyze(hint) {
   try {
@@ -993,50 +997,63 @@ function getChains() {
 function buildSteps() {
   const P = LVP[C.level]; const minLen = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
   const ch0 = getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
-  // ตัดเส้นที่ซ้อนทับเส้นยาวกว่า (เช่นขอบเส้นหนาที่ถูกไล่ 2 ชั้น)
-  const GW = 250, occ = new Uint8Array(GW * 188), cell = (x, y) => clamp(Math.round(y / 4), 0, 187) * GW + clamp(Math.round(x / 4), 0, GW - 1);
+  // ตัดเส้นที่ซ้อนทับเส้นยาวกว่า
+  const GW = 334, GH = 250, occ = new Uint8Array(GW * GH), cell = (x, y) => clamp(Math.round(y / 3), 0, GH - 1) * GW + clamp(Math.round(x / 3), 0, GW - 1);
   const ch = [];
   for (const c of ch0) {
     const sp = []; for (let i = 1; i < c.pts.length; i++) { const [ax, ay] = c.pts[i - 1], [bx, by] = c.pts[i]; const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 3)); for (let k = 0; k < n; k++) sp.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]); }
     if (!sp.length) sp.push(c.pts[0]);
-    let hit = 0; for (const [x, y] of sp) { let o = 0; for (let dy = -1; dy <= 1 && !o; dy++) for (let dx = -1; dx <= 1 && !o; dx++) o = occ[cell(x + dx * 4, y + dy * 4)]; hit += o; }
+    c.sp = sp;
+    let hit = 0; for (const [x, y] of sp) { let o = 0; for (let dy = -1; dy <= 1 && !o; dy++) for (let dx = -1; dx <= 1 && !o; dx++) o = occ[cell(x + dx * 2, y + dy * 2)]; hit += o; }
     if (hit / sp.length > 0.7) continue;
     ch.push(c); for (const [x, y] of sp) occ[cell(x, y)] = 1;
   }
   if (!ch.length) throw new Error("ไม่พบเส้นในภาพ ลองครอปใหม่หรือเลือกระดับละเอียด");
-  const total = ch.reduce((a, c) => a + c.len, 0);
-  const parts = (C.ai?.parts || []).map((p) => ({ label: String(p.label || "").slice(0, 30), tip: String(p.tip || "").slice(0, 200), box: toBox(p.box_2d) })).filter((p) => p.box && p.label && p.box.x1 - p.box.x0 > 8 && p.box.y1 - p.box.y0 > 8).slice(0, 10);
-  const head = [];
-  if (parts.length) head.push({ title: "โครงร่างรูปทรง", text: `${C.ai.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ กำหนดตำแหน่งและขนาดของ ${parts.map((p) => p.label).join(", ")} ก่อน`,
-    paths: parts.map((p) => circ(Math.round((p.box.x0 + p.box.x1) / 2), Math.round((p.box.y0 + p.box.y1) / 2), Math.round(((p.box.x1 - p.box.x0) / 2) * 0.92), Math.round(((p.box.y1 - p.box.y0) / 2) * 0.92))) });
-  const used = new Set(); const main = []; let acc = 0;
-  for (const c of ch) if (acc < total * 0.3 && c.len >= minLen * 3) { main.push(c); used.add(c); acc += c.len; }
-  if (main.length) head.push({ title: "เส้นหลักเส้นยาว", text: "ลากเส้นยาว ๆ ที่เป็นขอบใหญ่ของภาพก่อน ลากทีเดียวให้ต่อเนื่อง ไม่ต้องกดแรง", chains: main });
-  const rest = ch.filter((c) => !used.has(c)); const smallT = minLen * 1.8;
-  const details = rest.filter((c) => c.len < smallT), mid = rest.filter((c) => c.len >= smallT);
+  const parts = (C.ai?.parts || []).map((p) => ({ label: String(p.label || "").slice(0, 30), tip: String(p.tip || "").slice(0, 200), box: toBox(p.box_2d) }))
+    .filter((p) => p.box && p.label && p.box.x1 - p.box.x0 > 6 && p.box.y1 - p.box.y0 > 6).slice(0, 12);
+  const steps = [];
   let groups = [];
   if (parts.length) {
-    const b = parts.map(() => []); const other = [];
-    for (const c of mid) {
-      let best = -1, area = Infinity;
-      parts.forEach((p, k) => { if (c.cx >= p.box.x0 && c.cx <= p.box.x1 && c.cy >= p.box.y0 && c.cy <= p.box.y1) { const a = (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0); if (a < area) { area = a; best = k; } } });
-      best >= 0 ? b[best].push(c) : other.push(c);
+    // 1) โครง: วงรีเฉพาะส่วนใหญ่ ๆ
+    const big = parts.filter((p) => (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0) > W * H * 0.02);
+    if (big.length) steps.push({ title: "โครงร่างรูปทรง", cons: true,
+      text: `${C.ai.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของ ${big.map((p) => p.label).join(", ")} เส้นพวกนี้จะลบทีหลัง`,
+      paths: big.map((p) => circ(Math.round((p.box.x0 + p.box.x1) / 2), Math.round((p.box.y0 + p.box.y1) / 2), Math.round(((p.box.x1 - p.box.x0) / 2) * 0.95), Math.round(((p.box.y1 - p.box.y0) / 2) * 0.95))) });
+    // 2) ให้แต่ละเส้นเลือกส่วนที่จุดส่วนใหญ่ของมันอยู่ (กรอบเล็กสุดที่ครอบจุดนั้น)
+    const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
+    const pad = (b) => { const mx = (b.x1 - b.x0) * 0.06 + 6, my = (b.y1 - b.y0) * 0.06 + 6; return { x0: b.x0 - mx, x1: b.x1 + mx, y0: b.y0 - my, y1: b.y1 + my }; };
+    const pb = parts.map((p) => pad(p.box));
+    const buckets = parts.map(() => []);
+    for (const c of ch) {
+      const step = Math.max(1, Math.floor(c.sp.length / 40)); let n = 0; const inside = new Array(parts.length).fill(0);
+      for (let i = 0; i < c.sp.length; i += step) { n++; const [x, y] = c.sp[i]; pb.forEach((b, k) => { if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) inside[k]++; }); }
+      const frac = inside.map((v) => v / Math.max(1, n));
+      // ส่วนที่ครอบเส้นนี้ได้เกือบทั้งเส้น → เลือกส่วนที่เล็กที่สุด, ไม่งั้นเลือกส่วนที่ครอบได้มากที่สุด
+      let k = -1, ba = Infinity;
+      frac.forEach((f, j) => { if (f >= 0.8 && area(parts[j].box) < ba) { ba = area(parts[j].box); k = j; } });
+      if (k < 0) { const m = Math.max(...frac); if (m > 0) k = frac.indexOf(m); }
+      if (k < 0) { // ไม่อยู่ในกรอบไหน → ส่วนที่ใกล้ที่สุด
+        let bd = Infinity; parts.forEach((p, j) => { const dx = Math.max(p.box.x0 - c.cx, 0, c.cx - p.box.x1), dy = Math.max(p.box.y0 - c.cy, 0, c.cy - p.box.y1); const d = dx * dx + dy * dy; if (d < bd) { bd = d; k = j; } });
+      }
+      buckets[k].push(c);
     }
-    parts.forEach((p, k) => b[k].length && groups.push({ labels: [p.label], tips: [p.tip], chains: b[k] }));
-    if (other.length) groups.push({ labels: ["เส้นอื่น ๆ"], tips: ["เติมเส้นที่เหลือรอบ ๆ ให้ภาพสมบูรณ์"], chains: other });
-  } else if (mid.length) {
-    const t = [[], [], []]; mid.forEach((c) => t[Math.min(2, Math.floor((c.cy / H) * 3))].push(c));
-    ["ส่วนบน", "ส่วนกลาง", "ส่วนล่าง"].forEach((n, k) => t[k].length && groups.push({ labels: [n], tips: [`วาดเส้นของ${n}ของภาพ เริ่มจากเส้นที่ยาวที่สุดก่อน`], chains: t[k] }));
+    parts.forEach((p, k) => buckets[k].length && groups.push({ labels: [p.label], tips: [p.tip], chains: buckets[k] }));
+  } else {
+    // ไม่มี AI: แบ่งจากบนลงล่าง
+    const t = [[], [], []]; ch.forEach((c) => t[Math.min(2, Math.floor((c.cy / H) * 3))].push(c));
+    ["ส่วนบน", "ส่วนกลาง", "ส่วนล่าง"].forEach((n, k) => t[k].length && groups.push({ labels: [n], tips: [`วาดเส้นของ${n}ของภาพ เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน`], chains: t[k] }));
   }
-  const tail = details.length ? [{ title: "รายละเอียดเล็ก ๆ", text: "เติมเส้นสั้น ๆ ลวดลาย และรอยพับ ใช้มือเบา ๆ ค่อย ๆ วาดทีละเส้น", chains: details }] : [];
-  const budget = Math.max(1, P.maxSteps - head.length - tail.length);
-  if (groups.length > budget) {
-    const per = Math.ceil(groups.length / budget), merged = [];
-    for (let i = 0; i < groups.length; i += per) { const gs = groups.slice(i, i + per); merged.push({ labels: gs.flatMap((g) => g.labels), tips: gs.flatMap((g) => g.tips), chains: gs.flatMap((g) => g.chains) }); }
-    groups = merged;
+  // 3) รวมกลุ่มที่ติดกันให้พอดีจำนวนขั้น (รวมคู่ที่เส้นน้อยที่สุดก่อน)
+  const budget = Math.max(2, P.maxSteps - steps.length);
+  while (groups.length > budget) {
+    let bi = 0, bv = Infinity;
+    for (let i = 0; i < groups.length - 1; i++) { const v = groups[i].chains.length + groups[i + 1].chains.length; if (v < bv) { bv = v; bi = i; } }
+    const a = groups[bi], b = groups[bi + 1];
+    groups.splice(bi, 2, { labels: [...a.labels, ...b.labels], tips: [...a.tips, ...b.tips], chains: [...a.chains, ...b.chains] });
   }
-  const body = groups.map((g) => ({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 34), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบของส่วนนี้ก่อน แล้วค่อยเติมเส้นด้านใน", chains: g.chains }));
-  return [...head, ...body, ...tail].map((s) => ({ title: s.title, text: s.text, paths: s.paths || s.chains.sort((a, b) => b.len - a.len).map((c) => chainPath(c.pts)) })).filter((s) => s.paths.length);
+  for (const g of groups) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ของส่วนนี้ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน",
+    paths: g.chains.sort((a, b) => b.len - a.len).map((c) => chainPath(c.pts)) });
+  return steps.filter((s) => s.paths.length).map((s) => ({ title: s.title, text: s.text, paths: s.paths, ...(s.cons ? { cons: true } : {}) }));
 }
 function recompute() {
   try {
@@ -1173,7 +1190,7 @@ function watchToggle() { WT.paused = !WT.paused; $("#wPlay").textContent = WT.pa
 function watchSpeed() { const o = [1, 2, 4, 0.5]; WT.speed = o[(o.indexOf(WT.speed) + 1) % o.length]; $("#wSpeed").textContent = "ความเร็ว " + WT.speed + "x"; }
 function watchVoice() { WT.voice = !WT.voice; $("#wVoice").classList.toggle("on", WT.voice); if (!WT.voice) try { speechSynthesis.cancel(); } catch {} }
 function watchSkip(d) { watchStart(clamp(WT.step + d, 0, WT.L.steps.length - 1)); }
-const isConstruction = (s, i) => i === 0 && /โครง/.test(s.title);
+const isConstruction = (s, i) => s.cons || (i === 0 && /โครง/.test(s.title));
 function watchDrawStatic(upto) {
   const L = WT.L; let h = "";
   if (L.ref && SET.showRef) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.15"/>`;
@@ -1224,6 +1241,13 @@ async function watchStart(from) {
     if (!(await watchWait(900, run))) return;
   }
   watchDrawStatic(L.steps.length);
+  if (L.steps.some(isConstruction)) {
+    $("#wStepTitle").textContent = "ลบเส้นโครง"; $("#wStepText").textContent = "ลบวงรีเส้นประที่ใช้กะตำแหน่งออก ภาพจะดูสะอาดขึ้น";
+    if (WT.voice) say("สุดท้าย ลบเส้นโครงออก");
+    if (!(await watchWait(1200, run))) return;
+    const g = $("#wSvg"); g.querySelectorAll('path[stroke-dasharray]').forEach((p) => { p.style.transition = "opacity 1.2s"; p.style.opacity = 0; });
+    if (!(await watchWait(1400, run))) return;
+  }
   $("#wStep").textContent = "เสร็จแล้ว 🎉"; $("#wStepTitle").textContent = "วาดเสร็จแล้ว! 🎉";
   $("#wStepText").textContent = WT.lessonId ? "กด ✏️ เริ่มวาดตาม เพื่อลองวาดเองทีละขั้น" : "ถ้าชอบลำดับนี้ กดกลับแล้วบันทึกบทเรียนได้เลย";
   $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="ok">${k + 1}</span>`).join("");
