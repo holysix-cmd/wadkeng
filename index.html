@@ -146,7 +146,7 @@ input[type=range]{padding:0;border:0}
         <button id="btnRecrop" class="hidden" onclick="openCrop()">✂️ ครอปใหม่</button>
         <input id="cName" placeholder="ชื่อภาพ เช่น แมวน้อย (ไม่ใส่ก็ได้)">
         <div class="seg" id="cLevel">
-          <button data-l="easy">ง่าย</button><button data-l="normal" class="on">ปกติ</button><button data-l="detail">ละเอียด</button>
+          <button data-l="easy">ง่าย (4 ส่วน)</button><button data-l="normal" class="on">ปกติ (6 ส่วน)</button><button data-l="detail">ละเอียด (9 ส่วน)</button>
         </div>
         <button class="pri big" id="btnGen" disabled>✨ สร้างขั้นตอนการวาด</button>
         <div class="muted">แอปจะหาเส้นจากภาพจริง แล้วให้ AI ช่วยแบ่งส่วนและเขียนคำอธิบาย · ครอปให้เหลือเฉพาะตัวที่จะวาด จะได้เส้นที่ดีที่สุด</div>
@@ -720,7 +720,7 @@ async function delLesson(id) { if (!confirm("ลบบทเรียนนี�
 // ======================= CREATE (เส้นจากภาพจริง + AI ช่วยแบ่งส่วน) =======================
 const C = { ref: null, b64: null, img: null, rect: null, cv: null, level: "normal", ai: null, mask: null, line: null, stage: null, chainCache: {}, steps: null, name: "", minLen: null, cutBg: true };
 const LV = ["easy", "normal", "detail"];
-const LVP = { easy: { sigma: 2.0, pct: 0.86, ink: 24, minLen: 40, maxSteps: 5 }, normal: { sigma: 1.5, pct: 0.8, ink: 18, minLen: 26, maxSteps: 7 }, detail: { sigma: 1.1, pct: 0.75, ink: 13, minLen: 14, maxSteps: 10 } };
+const LVP = { easy: { sigma: 2.0, pct: 0.86, ink: 24, minLen: 40, maxSteps: 7, parts: 4 }, normal: { sigma: 1.5, pct: 0.8, ink: 18, minLen: 26, maxSteps: 10, parts: 6 }, detail: { sigma: 1.1, pct: 0.75, ink: 13, minLen: 14, maxSteps: 13, parts: 9 } };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function resetCreate() {
   Object.assign(C, { ref: null, b64: null, img: null, rect: null, cv: null, ai: null, mask: null, line: null, chainCache: {}, steps: null, name: "", minLen: null });
@@ -966,8 +966,22 @@ Find the main subject and split it into the parts an artist would draw, then ret
 {"name":"short Thai name of the subject",
  "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
- "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
-Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.`;
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}],
+ "construction":{
+   "gesture":[[x,y],[x,y],[x,y],[x,y]],
+   "head":{"cx":0,"cy":0,"rx":0,"ry":0,"angle":0,"face":"front|left|right|up|down"},
+   "bones":[[[x,y],[x,y]],[[x,y],[x,y],[x,y]]],
+   "joints":[[x,y]],
+   "shapes":[{"label":"Thai name","cx":0,"cy":0,"rx":0,"ry":0,"angle":0}],
+   "tips":{"gesture":"Thai sentence","skeleton":"Thai sentence","shapes":"Thai sentence"}}}
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.
+"construction" is the artist's under-drawing, like a drawing teacher on YouTube (gesture -> stick figure -> basic shapes). All its coordinates are integers normalized 0-1000 (x relative to width, y relative to height):
+- gesture: 3-6 points of ONE smooth line of action, from the top of the head through the spine to the foot/base that carries the weight (for animals: head through spine to tail).
+- head: the head as an ellipse (center, radii, rotation angle in degrees, and which way the face looks).
+- bones: stick-figure polylines placed exactly on the subject: neck+spine down to the pelvis, a shoulder line, a hip line, each arm (shoulder-elbow-wrist), each leg (hip-knee-ankle); for animals: spine, each leg, tail. Hidden limbs may be skipped.
+- joints: points at shoulders, elbows, wrists, hips, knees, ankles.
+- shapes: 4-12 simple volumes as rotated ellipses that fill the body masses (chest/ribcage, pelvis/belly, upper arms, forearms, thighs, shins, hands, feet; for chibi a small body under a big head).
+- tips: one short friendly Thai sentence for each of the three construction steps.`;
 }
 async function aiAnalyze(hint) {
   try {
@@ -1120,7 +1134,7 @@ function groupParts(parts, n) {
 async function buildStages() {
   const parts = (C.ai?.parts || []).map((p) => ({ label: String(p.label || "").slice(0, 30), tip: String(p.tip || "").slice(0, 200), box: toBox(p.box_2d) })).filter((p) => p.box && p.label);
   if (parts.length < 2 || !C.line) return false;
-  const groups = groupParts(parts, Math.max(2, LVP[C.level].maxSteps - 1));
+  const groups = groupParts(parts, LVP[C.level].parts);
   const imgs = new Array(groups.length); imgs[groups.length - 1] = C.line; let cur = C.line;
   for (let j = groups.length - 1; j >= 1; j--) {
     loading(true, `AI กำลังแยกขั้นตอน ${groups.length - j}/${groups.length - 1} (ลบ "${groups[j].labels.join(" และ ")}")...`);
@@ -1140,6 +1154,45 @@ async function buildStages() {
   C.stage = { groups, masks: masks.map((m) => dilate(m, 3)) };
   return true;
 }
+
+// ----- ขั้นโครงแบบครูสอนวาด: เส้นแกนท่าทาง → โครงไม้ขีด → รูปทรงพื้นฐาน -----
+const NX = (v) => clamp(+v || 0, 0, 1000), NY = (v) => clamp(+v || 0, 0, 1000) * 0.75;
+function ellPath(cx, cy, rx, ry, ang) {
+  const a = ((+ang || 0) * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a); let d = "";
+  for (let i = 0; i <= 40; i++) { const t = (i / 40) * Math.PI * 2, x = rx * Math.cos(t), y = ry * Math.sin(t); d += (i ? " L " : "M ") + Math.round(cx + x * ca - y * sa) + " " + Math.round(cy + x * sa + y * ca); }
+  return d;
+}
+function lineAng(cx, cy, len, ang) { const a = (ang * Math.PI) / 180, dx = Math.cos(a) * len, dy = Math.sin(a) * len; return `M ${Math.round(cx - dx)} ${Math.round(cy - dy)} L ${Math.round(cx + dx)} ${Math.round(cy + dy)}`; }
+function consStepsFromAI() {
+  const K = C.ai?.construction; if (!K) return null;
+  const pts = (a) => (Array.isArray(a) ? a.filter((p) => Array.isArray(p) && p.length >= 2).map((p) => [NX(p[0]), NY(p[1])]) : []);
+  const tips = K.tips || {}; const out = [];
+  const g = pts(K.gesture);
+  if (g.length >= 2) out.push({ title: "เส้นแกนท่าทาง", cons: true, text: tips.gesture || "ลากเส้นโค้งยาว ๆ เส้นเดียวจากหัวลงไปถึงเท้า เป็นแกนของท่าทาง เส้นนี้ทำให้ภาพดูมีชีวิต ไม่แข็งทื่อ", paths: [chainPath(g)] });
+  const sk = [];
+  const h = K.head;
+  if (h && +h.rx > 2 && +h.ry > 2) {
+    const cx = NX(h.cx), cy = NY(h.cy), rx = (+h.rx), ry = (+h.ry) * 0.75, ang = +h.angle || 0;
+    sk.push(ellPath(cx, cy, rx, ry, ang));
+    const off = { left: -0.35, right: 0.35 }[h.face] || 0, a = (ang * Math.PI) / 180;
+    const ox = Math.cos(a) * rx * off, oy = Math.sin(a) * rx * off;
+    sk.push(lineAng(cx + ox, cy + oy, ry * 1.0, ang + 90)); // เส้นกลางหน้า
+    const ey = ry * 0.15; sk.push(lineAng(cx - Math.sin(a) * ey, cy + Math.cos(a) * ey, rx * 1.0, ang)); // เส้นแนวตา
+  }
+  for (const b of Array.isArray(K.bones) ? K.bones : []) { const p = pts(b); if (p.length >= 2) sk.push(chainPath(p)); }
+  for (const j of pts(K.joints)) sk.push(ellPath(j[0], j[1], 7, 7, 0));
+  if (sk.length >= 2) out.push({ title: "โครงไม้ขีด", cons: true, text: tips.skeleton || "วาดวงรีที่หัวพร้อมเส้นกลางหน้าและเส้นแนวตา แล้วลากเส้นลำตัว เส้นไหล่ เส้นสะโพก และแขนขาเป็นเส้นตรง ใส่จุดกลม ๆ ที่ข้อต่อ", paths: sk });
+  const sh = (Array.isArray(K.shapes) ? K.shapes : []).filter((e) => +e.rx > 2 && +e.ry > 2).map((e) => ellPath(NX(e.cx), NY(e.cy), +e.rx, +e.ry * 0.75, e.angle));
+  if (sh.length) out.push({ title: "ใส่รูปทรงพื้นฐาน", cons: true, text: tips.shapes || "ใส่รูปทรงง่าย ๆ ทับโครง: วงรีเป็นอกและสะโพก ทรงกระบอกเป็นแขนขา วงกลมเป็นมือ ช่วยให้ร่างกายดูมีน้ำหนัก", paths: sh });
+  return out.length >= 2 ? out : null;
+}
+function consStepsFromBoxes(boxes) {
+  const big = boxes.filter((b) => (b.x1 - b.x0) * (b.y1 - b.y0) > W * H * 0.02);
+  if (!big.length) return [];
+  return [{ title: "โครงร่างรูปทรง", cons: true, text: `${C.ai?.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของแต่ละส่วนก่อน เส้นพวกนี้จะลบทีหลัง`,
+    paths: big.map((b) => circ(Math.round((b.x0 + b.x1) / 2), Math.round((b.y0 + b.y1) / 2), Math.round(((b.x1 - b.x0) / 2) * 0.95), Math.round(((b.y1 - b.y0) / 2) * 0.95))) }];
+}
+function consSteps(boxes) { return consStepsFromAI() || consStepsFromBoxes(boxes); }
 function dedupeChains(ch0) {
   const GW = 334, GH = 250, occ = new Uint8Array(GW * GH), cell = (x, y) => clamp(Math.round(y / 3), 0, GH - 1) * GW + clamp(Math.round(x / 3), 0, GW - 1);
   const ch = [];
@@ -1156,9 +1209,7 @@ function dedupeChains(ch0) {
 function buildStageSteps() {
   const P = LVP[C.level]; const minLen = C.minLen ?? Math.round(P.minLen * 0.5);
   const steps = []; const G = C.stage.groups;
-  const big = G.filter((g) => (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0) > W * H * 0.02);
-  if (big.length) steps.push({ title: "โครงร่างรูปทรง", cons: true, text: `${C.ai?.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของแต่ละส่วนก่อน เส้นพวกนี้จะลบทีหลัง`,
-    paths: big.map((g) => circ(Math.round((g.box.x0 + g.box.x1) / 2), Math.round((g.box.y0 + g.box.y1) / 2), Math.round(((g.box.x1 - g.box.x0) / 2) * 0.95), Math.round(((g.box.y1 - g.box.y0) / 2) * 0.95))) });
+  steps.push(...consSteps(G.map((g) => g.box)));
   // ใช้เส้นจากลายเส้นสมบูรณ์เท่านั้น แล้วจัดเข้าขั้นแรกที่เส้นนั้นปรากฏในภาพที่ AI ลบทีละส่วน
   const ch = dedupeChains(getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len));
   const buckets = G.map(() => []), M = C.stage.masks;
@@ -1199,10 +1250,7 @@ function buildSteps() {
   let groups = [];
   if (parts.length) {
     // 1) โครง: วงรีเฉพาะส่วนใหญ่ ๆ
-    const big = parts.filter((p) => (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0) > W * H * 0.02);
-    if (big.length) steps.push({ title: "โครงร่างรูปทรง", cons: true,
-      text: `${C.ai.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของ ${big.map((p) => p.label).join(", ")} เส้นพวกนี้จะลบทีหลัง`,
-      paths: big.map((p) => circ(Math.round((p.box.x0 + p.box.x1) / 2), Math.round((p.box.y0 + p.box.y1) / 2), Math.round(((p.box.x1 - p.box.x0) / 2) * 0.95), Math.round(((p.box.y1 - p.box.y0) / 2) * 0.95))) });
+    steps.push(...consSteps(parts.map((p) => p.box)));
     // 2) ให้แต่ละเส้นเลือกส่วนที่จุดส่วนใหญ่ของมันอยู่ (กรอบเล็กสุดที่ครอบจุดนั้น)
     const area = (b) => (b.x1 - b.x0) * (b.y1 - b.y0);
     const pad = (b) => { const mx = (b.x1 - b.x0) * 0.06 + 6, my = (b.y1 - b.y0) * 0.06 + 6; return { x0: b.x0 - mx, x1: b.x1 + mx, y0: b.y0 - my, y1: b.y1 + my }; };
@@ -1228,7 +1276,7 @@ function buildSteps() {
     ["ส่วนบน", "ส่วนกลาง", "ส่วนล่าง"].forEach((n, k) => t[k].length && groups.push({ labels: [n], tips: [`วาดเส้นของ${n}ของภาพ เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน`], chains: t[k] }));
   }
   // 3) รวมกลุ่มที่ติดกันให้พอดีจำนวนขั้น (รวมคู่ที่เส้นน้อยที่สุดก่อน)
-  const budget = Math.max(2, P.maxSteps - steps.length);
+  const budget = Math.max(2, P.parts);
   while (groups.length > budget) {
     let bi = 0, bv = Infinity;
     for (let i = 0; i < groups.length - 1; i++) { const v = groups[i].chains.length + groups[i + 1].chains.length; if (v < bv) { bv = v; bi = i; } }
@@ -1245,7 +1293,7 @@ function recompute() {
     const P = LVP[C.level]; const ml = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
     $("#minLen").value = ml; $("#minLenV").textContent = ml;
     $("#cutBg").disabled = !C.mask || !!C.line;
-    $("#genInfo").textContent = (C.stage ? "🧩 AI แยกขั้นด้วยการลบทีละส่วน · " : "") + (C.line ? "✏️ ลายเส้นสะอาดจาก AI · " : "เส้นจากภาพจริง · ") + (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
+    $("#genInfo").textContent = (C.stage ? "🧩 AI แยกขั้นด้วยการลบทีละส่วน · " : "") + (C.ai?.construction ? "🦴 โครงท่าทางจาก AI · " : "") + (C.line === C.cv ? "✏️ ใช้ลายเส้นต้นฉบับ · " : C.line ? "✏️ ลายเส้นสะอาดจาก AI · " : "เส้นจากภาพจริง · ") + (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
     renderGenPreview();
   } catch (e) { toast("❌ " + e.message, 3500); }
 }
@@ -1253,18 +1301,27 @@ let mlT = null;
 $("#minLen").oninput = (e) => { C.minLen = +e.target.value; $("#minLenV").textContent = e.target.value; clearTimeout(mlT); mlT = setTimeout(recompute, 150); };
 $("#cutBg").onchange = (e) => { C.cutBg = e.target.checked; loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); };
 $("#btnGen").onclick = () => generate();
-function regen(dir) { C.level = LV[clamp(LV.indexOf(C.level) + dir, 0, 2)]; C.minLen = null; setLevelUI(); if (C.stage) { C.stage.groups.length !== Math.max(2, LVP[C.level].maxSteps - 1) && toast("กด 🔄 ให้ AI วาดลายเส้นใหม่ เพื่อแบ่งจำนวนขั้นตามระดับใหม่", 3500); } loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); }
+function regen(dir) { C.level = LV[clamp(LV.indexOf(C.level) + dir, 0, 2)]; C.minLen = null; setLevelUI(); if (C.stage) { C.stage.groups.length !== LVP[C.level].parts && toast("กด 🔄 ให้ AI วาดลายเส้นใหม่ เพื่อแบ่งจำนวนขั้นตามระดับใหม่", 3500); } loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); }
+function isLineArt(cv, r) { // ภาพเป็นลายเส้นอยู่แล้วหรือไม่ (ขาวเป็นส่วนใหญ่ ไม่มีสี)
+  const x = cv.getContext("2d", { willReadFrequently: true }); const d = x.getImageData(Math.round(r.x), Math.round(r.y), Math.max(1, Math.round(r.w)), Math.max(1, Math.round(r.h))).data;
+  let n = 0, white = 0, dark = 0, sat = 0;
+  for (let i = 0; i < d.length; i += 16) { const R = d[i], G = d[i + 1], B = d[i + 2], mx = Math.max(R, G, B), mn = Math.min(R, G, B), L = 0.299 * R + 0.587 * G + 0.114 * B; n++; if (L > 215) white++; if (L < 130) dark++; sat += mx ? (mx - mn) / mx : 0; }
+  return white / n > 0.72 && dark / n < 0.2 && sat / n < 0.12;
+}
 async function generate() {
   if (!C.b64) return;
   const hint = $("#cName").value.trim();
   C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.chainCache = {}; C.minLen = null;
   if (navigator.onLine) {
     loading(true, "AI กำลังวาดลายเส้นสะอาดและแบ่งส่วนต่าง ๆ... (15–60 วินาที)");
-    const [a, l] = await Promise.allSettled([aiAnalyze(hint), aiLineArt(C.level)]);
+    const already = isLineArt(C.cv, C.rect);
+    if (already) loading(true, "ภาพนี้เป็นลายเส้นอยู่แล้ว ใช้เส้นต้นฉบับ · AI กำลังวิเคราะห์ท่าทางและโครง... (5–30 วินาที)");
+    const [a, l] = await Promise.allSettled([aiAnalyze(hint), already ? Promise.resolve(C.cv) : aiLineArt(C.level)]);
     if (a.status === "fulfilled") { C.ai = a.value; await buildMask(); }
     if (l.status === "fulfilled") C.line = l.value;
     else toast("AI ทำลายเส้นไม่สำเร็จ (" + (l.reason?.message || "") + ") — ใช้เส้นจากภาพจริงแทน", 4500);
   }
+  if (!C.line && isLineArt(C.cv, C.rect)) C.line = C.cv;
   C.stage = null;
   if (C.line && C.ai) { try { await buildStages(); } catch (e) { C.stage = null; toast("AI แยกขั้นไม่สำเร็จ (" + e.message + ") — ใช้วิธีแบ่งตามตำแหน่งแทน", 4000); } }
   loading(true, "กำลังหาเส้นจากภาพ..."); await sleep(40);
