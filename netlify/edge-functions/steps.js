@@ -1,38 +1,25 @@
-// วาดเก่ง — แปลงภาพตัวอย่างเป็นขั้นตอนการวาดด้วย Gemini
+// วาดเก่ง — ให้ Gemini หาตัวแบบและแบ่งส่วนต่าง ๆ ของภาพ (เส้นจริงหาในแอปเอง)
 // ตั้งค่า Environment variable ใน Netlify: GEMINI_API_KEY (และ GEMINI_MODEL ถ้าต้องการเปลี่ยนรุ่น)
 
-const LEVELS = {
-  easy:   { n: 5,  detail: "Keep it simple: only the main shapes and the most important details. Max 40 paths total." },
-  normal: { n: 7,  detail: "Moderate detail. Max 70 paths total." },
-  detail: { n: 10, detail: "More details and texture, but still traceable by a child. Max 110 paths total." },
-};
-
-function buildPrompt(level, hint) {
-  const L = LEVELS[level] || LEVELS.normal;
-  return `You are a friendly drawing teacher for an 11-year-old Thai child.
-The image is exactly 1000 x 750 pixels (origin top-left). Create a step-by-step drawing lesson that TRACES THIS PICTURE:
-every line must lie exactly on the subject's real contours/features in the image so the child can trace over it.
-${hint ? `The subject is probably: ${hint}.` : ""}
-Make exactly ${L.n} steps that follow a real drawing method:
-- Step 1: light construction — simple shapes (circles, ovals, boxes) for the main masses + 1-3 guide lines for proportion/direction.
-- Middle steps: main outlines part by part (big parts first, then smaller parts).
-- Later steps: details (eyes, patterns, textures).
-- Last step: a few simple shading/hatching lines on the shadow side.
-${L.detail}
-Each step has 1-14 paths. Each path is an SVG path "d" string using ONLY absolute commands M, L, Q, C, Z with integer coordinates inside 0..1000 x 0..750.
-Use smooth curves (Q/C) for organic shapes. One continuous stroke per path (draw it in the order a person would draw it). Ignore the background unless it is part of the subject.
-Write in Thai: "name" (short subject name), and for each step "title" (max 25 characters) and "text" (1-2 short sentences: what to draw now and a technique tip / why, friendly for an 11-year-old).
-Return ONLY JSON: {"name":"...","steps":[{"title":"...","text":"...","paths":["M 100 200 Q 150 120 200 200"]}]}`;
+// ต้องตรงกับ buildPrompt ใน index.html
+function buildPrompt(hint) {
+  return `You help an 11-year-old Thai child learn to draw the picture in this image.${hint ? ` The subject is probably: ${hint}.` : ""}
+Find the main subject and split it into the parts an artist would draw, then return ONLY JSON:
+{"name":"short Thai name of the subject",
+ "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
+ "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 4-10 parts that cover the subject (e.g. head, body, arms, legs, cape, weapon), listed in the order an artist should draw them: biggest/central parts first, small accessories last. Boxes must be tight around each part.`;
 }
 
 const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
 
-async function callGemini(key, image, level, hint) {
+async function callGemini(key, image, hint) {
   const env = Netlify.env.get("GEMINI_MODEL");
   const models = [...new Set([env, ...DEFAULT_MODELS].filter(Boolean))];
   const body = {
-    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: buildPrompt(level, hint) }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
+    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: buildPrompt(hint) }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.3 },
   };
   let lastErr = "";
   for (const m of models) {
@@ -65,7 +52,7 @@ export default async (req) => {
       try {
         if (!key) throw new Error("ยังไม่ได้ตั้ง GEMINI_API_KEY ใน Netlify");
         if (!input.image || input.image.length > 4_000_000) throw new Error("ภาพไม่ถูกต้องหรือใหญ่เกินไป");
-        const out = await callGemini(key, input.image, input.level, String(input.hint || "").slice(0, 60));
+        const out = await callGemini(key, input.image, String(input.hint || "").slice(0, 60));
         ctrl.enqueue(enc.encode(JSON.stringify({ ok: true, ...out })));
       } catch (e) {
         ctrl.enqueue(enc.encode(JSON.stringify({ ok: false, error: String(e.message || e) })));
