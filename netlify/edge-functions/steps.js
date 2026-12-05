@@ -8,8 +8,22 @@ Find the main subject and split it into the parts an artist would draw, then ret
 {"name":"short Thai name of the subject",
  "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
- "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
-Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.`;
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}],
+ "construction":{
+   "gesture":[[x,y],[x,y],[x,y],[x,y]],
+   "head":{"cx":0,"cy":0,"rx":0,"ry":0,"angle":0,"face":"front|left|right|up|down"},
+   "bones":[[[x,y],[x,y]],[[x,y],[x,y],[x,y]]],
+   "joints":[[x,y]],
+   "shapes":[{"label":"Thai name","cx":0,"cy":0,"rx":0,"ry":0,"angle":0}],
+   "tips":{"gesture":"Thai sentence","skeleton":"Thai sentence","shapes":"Thai sentence"}}}
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.
+"construction" is the artist's under-drawing, like a drawing teacher on YouTube (gesture -> stick figure -> basic shapes). All its coordinates are integers normalized 0-1000 (x relative to width, y relative to height):
+- gesture: 3-6 points of ONE smooth line of action, from the top of the head through the spine to the foot/base that carries the weight (for animals: head through spine to tail).
+- head: the head as an ellipse (center, radii, rotation angle in degrees, and which way the face looks).
+- bones: stick-figure polylines placed exactly on the subject: neck+spine down to the pelvis, a shoulder line, a hip line, each arm (shoulder-elbow-wrist), each leg (hip-knee-ankle); for animals: spine, each leg, tail. Hidden limbs may be skipped.
+- joints: points at shoulders, elbows, wrists, hips, knees, ankles.
+- shapes: 4-12 simple volumes as rotated ellipses that fill the body masses (chest/ribcage, pelvis/belly, upper arms, forearms, thighs, shins, hands, feet; for chibi a small body under a big head).
+- tips: one short friendly Thai sentence for each of the three construction steps.`;
 }
 
 
