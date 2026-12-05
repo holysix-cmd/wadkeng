@@ -1,0 +1,1134 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="วาดเก่ง">
+<meta name="theme-color" content="#ff8a4c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>วาดเก่ง</title>
+<style>
+:root{--or:#ff8a4c;--or2:#ff6f61;--bl:#3d7bff;--gr:#2bb673;--ink:#2b2b3a;--mut:#7a7f8c;--bg:#fff6ec;--card:#fff;--line:#eadfd2}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:-apple-system,"Sukhumvit Set","Noto Sans Thai",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+button{font:inherit;border:0;border-radius:14px;padding:10px 16px;background:#fff;color:var(--ink);box-shadow:0 2px 0 var(--line);cursor:pointer;min-height:46px;font-size:17px}
+button:active{transform:translateY(1px)}
+button.pri{background:linear-gradient(135deg,var(--or),var(--or2));color:#fff;font-weight:600;box-shadow:0 3px 0 #d9573f}
+button.blu{background:var(--bl);color:#fff;font-weight:600;box-shadow:0 3px 0 #2a5bd0}
+button.grn{background:var(--gr);color:#fff;font-weight:600;box-shadow:0 3px 0 #1d8a55}
+button.on{background:#ffe3d2;outline:2px solid var(--or)}
+button:disabled{opacity:.45}
+input,select,textarea{font:inherit;font-size:17px;padding:10px 12px;border:2px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);width:100%;-webkit-user-select:text;user-select:text}
+.screen{position:fixed;inset:0;display:none;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.screen.show{display:flex}
+.top{display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:2px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.top h1{font-size:21px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
+.logo{font-size:26px;font-weight:800;color:var(--or2)}
+.sp{flex:1}
+.body{flex:1;overflow:auto;padding:16px;-webkit-overflow-scrolling:touch}
+h2{margin:6px 0 12px;font-size:20px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.card{background:var(--card);border-radius:18px;padding:10px;box-shadow:0 3px 0 var(--line);cursor:pointer;position:relative}
+.card img,.card canvas{width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);display:block}
+.card .t{font-weight:600;margin:8px 2px 2px;font-size:17px}
+.card .s{color:var(--mut);font-size:14px;margin:0 2px}
+.card.add{display:flex;flex-direction:column;align-items:center;justify-content:center;border:3px dashed #f3b48f;background:#fff8f2;min-height:200px;color:var(--or2);font-size:20px;font-weight:700}
+.card.add b{font-size:54px;line-height:1}
+.badge{position:absolute;top:16px;right:16px;background:#fff;border-radius:10px;padding:2px 8px;font-size:13px;box-shadow:0 1px 3px #0002}
+/* draw screen */
+.dmain{flex:1;display:flex;min-height:0}
+#side{width:270px;flex:0 0 auto;background:#fff;border-right:2px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+#side .ex{width:100%;aspect-ratio:4/3;object-fit:contain;background:#fff;border:1px solid var(--line);border-radius:12px}
+#stepTitle{font-size:20px;font-weight:700;margin:0}
+#stepText{font-size:17px;line-height:1.45;margin:0;color:#444}
+.dots{display:flex;flex-wrap:wrap;gap:6px}
+.dots span{width:26px;height:26px;border-radius:50%;background:#eee;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;color:#888}
+.dots span.cur{background:var(--or);color:#fff}
+.dots span.ok{background:#ffd34d;color:#7a5600}
+#boardHost{flex:1;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;padding:10px;overflow:hidden}
+.bwrap{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+.paper{position:relative;background:#fff;border-radius:6px;box-shadow:0 4px 18px #0002;touch-action:none;transform-origin:0 0;overflow:hidden}
+.paper>*{position:absolute;inset:0;width:100%;height:100%}
+.paper .refimg{object-fit:contain;opacity:0;pointer-events:none}
+.paper canvas.ghost{opacity:.33;pointer-events:none}
+.paper svg{pointer-events:none}
+.tools{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tools button{padding:8px 12px;font-size:16px}
+#timer{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums;min-width:90px;text-align:center;color:var(--bl)}
+#stepLbl{font-weight:700;color:var(--mut)}
+#opps{width:230px;flex:0 0 auto;background:#fff;border-left:2px solid var(--line);padding:10px;overflow:auto;display:none}
+#opps.show{display:block}
+.opp{margin-bottom:12px}
+.opp canvas{width:100%;aspect-ratio:4/3;background:#fff;border:1px solid var(--line);border-radius:10px}
+.opp .n{font-weight:700;display:flex;justify-content:space-between}
+.bar{height:10px;border-radius:6px;background:#eee;overflow:hidden;margin:4px 0}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--bl),#7aa6ff);width:0%;transition:width .3s}
+.big{font-size:20px;padding:14px 18px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.col{display:flex;flex-direction:column;gap:10px}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.panel{background:#fff;border-radius:18px;padding:16px;box-shadow:0 3px 0 var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (orientation:portrait){
+ .dmain{flex-direction:column-reverse}
+ #side{width:auto;border-right:0;border-top:2px solid var(--line);max-height:34vh;flex-direction:row;flex-wrap:wrap}
+ #side .ex{width:130px}
+ #opps{width:auto;max-height:22vh;border-left:0;border-bottom:2px solid var(--line);display:none}
+ #opps.show{display:flex;gap:8px}
+ .opp{width:150px;flex:0 0 auto}
+ .two{grid-template-columns:1fr}
+}
+.modal{position:fixed;inset:0;background:#0006;display:flex;align-items:center;justify-content:center;z-index:50;padding:20px}
+.sheet{background:#fff;border-radius:22px;padding:20px;max-width:560px;width:100%;max-height:88vh;overflow:auto;box-shadow:0 10px 40px #0004}
+.sheet h3{margin:0 0 12px;font-size:22px}
+.hidden{display:none!important}
+#toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:#2b2b3aee;color:#fff;padding:12px 20px;border-radius:14px;font-size:18px;z-index:80;opacity:0;transition:opacity .25s;pointer-events:none;max-width:86vw;text-align:center}
+#toast.show{opacity:1}
+#countdown{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:180px;font-weight:900;color:var(--or2);background:#fff8;z-index:60;text-shadow:0 6px 0 #fff}
+#loading{position:fixed;inset:0;background:#fff9;z-index:70;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font-size:20px;font-weight:600}
+.spin{width:64px;height:64px;border:7px solid #ffd9c4;border-top-color:var(--or);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.stars{font-size:46px;letter-spacing:4px}
+.res{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,440px));gap:14px;justify-content:center}
+.res .card{cursor:default}
+.res .rank{font-size:34px;position:absolute;top:8px;left:12px}
+.res .sc{font-size:30px;font-weight:800;color:var(--or2)}
+.kv{display:flex;justify-content:space-between;font-size:16px;color:#555}
+table.lb{width:100%;border-collapse:collapse;font-size:16px}
+table.lb td,table.lb th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
+.prev-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.prev-steps .card{padding:6px;cursor:default}
+.prev-steps svg{width:100%;aspect-ratio:4/3;background:#fff;border-radius:10px;border:1px solid var(--line);display:block}
+.pick{border:3px dashed #f3b48f;border-radius:18px;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#fff8f2;color:var(--or2);font-size:20px;font-weight:700;cursor:pointer;overflow:hidden;position:relative}
+.pick img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff}
+.code{font-size:54px;font-weight:900;letter-spacing:10px;color:var(--bl)}
+.pl{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:12px;background:#f6f7fb;margin-bottom:6px;font-size:18px}
+.muted{color:var(--mut);font-size:15px}
+label.ck{display:flex;align-items:center;gap:10px;font-size:17px}
+label.ck input{width:26px;height:26px}
+input[type=range]{padding:0;border:0}
+</style>
+</head>
+<body>
+
+<!-- ============ HOME ============ -->
+<section id="sc-home" class="screen">
+  <div class="top">
+    <div class="logo">✏️ วาดเก่ง</div><div class="sp"></div>
+    <button onclick="go('gallery')">🖼 ผลงาน</button>
+    <button class="blu" onclick="go('online')">🌐 แข่งออนไลน์</button>
+    <button onclick="go('settings')">⚙︎</button>
+  </div>
+  <div class="body">
+    <h2>บทเรียนของฉัน</h2>
+    <div id="lessonGrid" class="grid"></div>
+  </div>
+</section>
+
+<!-- ============ CREATE ============ -->
+<section id="sc-create" class="screen">
+  <div class="top"><button onclick="go('home')">← กลับ</button><h1>บทเรียนใหม่จากภาพตัวอย่าง</h1></div>
+  <div class="body">
+    <div class="two">
+      <div class="col">
+        <label class="pick" id="pickBox"><span>📷 ถ่ายรูป / เลือกภาพตัวอย่าง</span><img id="pickImg" class="hidden"><input id="fileIn" type="file" accept="image/*" class="hidden"></label>
+        <input id="cName" placeholder="ชื่อภาพ เช่น แมวน้อย (ไม่ใส่ก็ได้)">
+        <div class="seg" id="cLevel">
+          <button data-l="easy">ง่าย (5 ขั้น)</button><button data-l="normal" class="on">ปกติ (7 ขั้น)</button><button data-l="detail">ละเอียด (10 ขั้น)</button>
+        </div>
+        <button class="pri big" id="btnGen" disabled>✨ ให้ AI แยกขั้นตอน</button>
+        <div class="muted">ภาพการ์ตูนหรือลายเส้นชัด ๆ จะได้ขั้นตอนที่ดีที่สุด</div>
+      </div>
+      <div class="col">
+        <div id="genOut" class="muted">ขั้นตอนจะแสดงที่นี่</div>
+        <div class="row hidden" id="genBtns">
+          <button onclick="regen(-1)">➖ ง่ายขึ้น</button>
+          <button onclick="regen(0)">🔄 สร้างใหม่</button>
+          <button onclick="regen(1)">➕ ละเอียดขึ้น</button>
+          <div class="sp"></div>
+          <button class="grn big" onclick="saveLesson()">💾 บันทึกบทเรียน</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ DRAW (learn / race) ============ -->
+<section id="sc-draw" class="screen">
+  <div class="top">
+    <button onclick="exitDraw()">←</button>
+    <h1 id="dTitle"></h1>
+    <span id="stepLbl"></span>
+    <span id="timer" class="hidden">0:00</span>
+    <div class="sp"></div>
+    <div class="tools">
+      <button id="tDemo" onclick="D.board.demo()">▶ สาธิต</button>
+      <button id="tSay" onclick="sayStep()">🔊</button>
+      <button id="tGhost" class="hidden" onclick="toggleGhost()">👻 เงา</button>
+      <button id="tEraser" onclick="toggleEraser()">🧽</button>
+      <button onclick="D.board.undo()">↶</button>
+      <button id="tClear" onclick="D.board.clearStep()">🗑</button>
+      <button id="tZoom" onclick="D.board.resetZoom()">⤢</button>
+      <button id="tOpacity" onclick="cycleOpacity()">👁 เส้นนำ</button>
+    </div>
+  </div>
+  <div class="dmain">
+    <aside id="side">
+      <img id="dEx" class="ex">
+      <div class="dots" id="dDots"></div>
+      <p id="stepTitle"></p>
+      <p id="stepText"></p>
+      <div class="sp"></div>
+      <button class="pri big" id="btnNext" onclick="nextStep()">✓ ต่อไป</button>
+    </aside>
+    <div id="boardHost"></div>
+    <aside id="opps"></aside>
+  </div>
+</section>
+
+<!-- ============ RESULT ============ -->
+<section id="sc-result" class="screen">
+  <div class="top"><button onclick="go('home')">🏠 หน้าแรก</button><h1 id="rTitle">ผลการแข่ง</h1><div class="sp"></div><span id="rBtns" class="row"></span></div>
+  <div class="body"><div id="rHead"></div><div id="rList" class="res"></div></div>
+</section>
+
+<!-- ============ RACE SETUP ============ -->
+<section id="sc-raceSetup" class="screen">
+  <div class="top"><button onclick="go('home')">← กลับ</button><h1 id="rsTitle">แข่งวาด</h1></div>
+  <div class="body">
+    <div class="two">
+      <div class="panel col">
+        <img id="rsImg" style="width:100%;aspect-ratio:4/3;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff">
+        <div class="muted">คะแนนเต็ม 1000 = คุณภาพ 700 + ความเร็ว 300<br>ถ้าคุณภาพต่ำกว่า 60% จะไม่ได้คะแนนความเร็ว — วาดมั่วเพื่อเอาเร็วไม่ได้นะ 😉<br>เวลามาตรฐานของภาพนี้: <b id="rsPar"></b></div>
+      </div>
+      <div class="col">
+        <div class="panel col">
+          <h2 style="margin:0">🏃 ทำลายสถิติตัวเอง</h2>
+          <div id="rsBest" class="muted"></div>
+          <label class="ck"><input type="checkbox" id="rsGhost" checked> แข่งกับเงารอบที่ดีที่สุด 👻</label>
+          <button class="pri big" onclick="startSolo()">เริ่มแข่ง!</button>
+        </div>
+        <div class="panel col">
+          <h2 style="margin:0">👥 2 คน เครื่องเดียว (สลับกันวาด)</h2>
+          <div class="row"><input id="rsP1" placeholder="ผู้เล่น 1" style="flex:1"><input id="rsP2" placeholder="ผู้เล่น 2" style="flex:1"></div>
+          <button class="blu big" onclick="startLocal2()">เริ่มแข่ง 2 คน</button>
+        </div>
+        <div class="panel col">
+          <h2 style="margin:0">🌐 แข่งออนไลน์ด้วยภาพนี้</h2>
+          <button class="blu big" onclick="onlineCreate(R.lesson)">สร้างห้องแข่ง</button>
+        </div>
+        <div class="panel"><h2 style="margin:0 0 6px">🏆 อันดับภาพนี้</h2><div id="rsLb"></div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ONLINE ============ -->
+<section id="sc-online" class="screen">
+  <div class="top"><button onclick="leaveRoom();go('home')">← กลับ</button><h1>แข่งออนไลน์</h1></div>
+  <div class="body" id="onBody"></div>
+</section>
+
+<!-- ============ GALLERY ============ -->
+<section id="sc-gallery" class="screen">
+  <div class="top"><button onclick="go('home')">← กลับ</button><h1>สมุดผลงาน</h1></div>
+  <div class="body"><div id="galGrid" class="grid"></div></div>
+</section>
+
+<!-- ============ VIEWER ============ -->
+<section id="sc-viewer" class="screen">
+  <div class="top"><button onclick="go('gallery')">← กลับ</button><h1 id="vTitle"></h1><div class="sp"></div>
+    <button onclick="viewerReplay()">▶ เล่นย้อนหลัง</button>
+    <button onclick="viewerSave()">💾 บันทึกภาพ</button>
+    <button onclick="viewerProgress()">📈 พัฒนาการ</button>
+    <button onclick="viewerDelete()">🗑</button>
+  </div>
+  <div class="body" style="display:flex;flex-direction:column;align-items:center;gap:10px">
+    <div id="vInfo" class="muted"></div>
+    <canvas id="vCanvas" width="1000" height="750" style="width:min(100%,calc((100vh - 170px)*1.333));aspect-ratio:4/3;background:#fff;border-radius:10px;box-shadow:0 4px 18px #0002"></canvas>
+  </div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section id="sc-settings" class="screen">
+  <div class="top"><button onclick="saveSettings();go('home')">← บันทึก</button><h1>ตั้งค่า</h1></div>
+  <div class="body"><div class="two">
+    <div class="panel col">
+      <label>ชื่อผู้วาด (ใช้ตอนแข่ง)<input id="sName"></label>
+      <label>ขนาดเส้นดินสอ: <b id="sBrushV"></b><input type="range" id="sBrush" min="2" max="12" step="1"></label>
+      <label class="ck"><input type="checkbox" id="sAuto"> เล่นสาธิตอัตโนมัติเมื่อเริ่มขั้นใหม่</label>
+      <label class="ck"><input type="checkbox" id="sVoice"> อ่านคำอธิบายออกเสียงอัตโนมัติ</label>
+      <label class="ck"><input type="checkbox" id="sFinger"> ให้วาดด้วยนิ้วได้ (ปกติปิด = วาดด้วย Apple Pencil เท่านั้น วางมือบนจอได้)</label>
+      <label class="ck"><input type="checkbox" id="sRef"> แสดงภาพต้นฉบับจาง ๆ บนกระดาษ</label>
+    </div>
+    <div class="panel col">
+      <b>Gemini API key (สำรอง)</b>
+      <div class="muted">ปกติแอปเรียก AI ผ่าน Netlify (ซ่อน key ไว้ที่เซิร์ฟเวอร์) — ใส่ช่องนี้เฉพาะเมื่อ deploy แบบไม่มีฟังก์ชัน key จะเก็บไว้ในเครื่องนี้เท่านั้น</div>
+      <input id="sKey" placeholder="AIza..." autocomplete="off">
+      <b>Firebase config (สำหรับแข่งออนไลน์)</b>
+      <div class="muted">วาง firebaseConfig จาก Firebase Console (ใช้โปรเจกต์เดียวกับ Block Battle ได้)</div>
+      <textarea id="sFb" rows="7" placeholder='{ apiKey: "...", authDomain: "...", databaseURL: "https://....firebasedatabase.app", projectId: "..." }'></textarea>
+      <button onclick="wipeAll()" style="color:#c0392b">ลบข้อมูลทั้งหมดในเครื่อง</button>
+    </div>
+  </div></div>
+</section>
+
+<div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+<div id="countdown" class="hidden"></div>
+<div id="loading" class="hidden"><div class="spin"></div><div id="loadingText"></div></div>
+<svg id="measure" style="position:absolute;width:0;height:0;visibility:hidden"><path id="mpath"/></svg>
+
+<script>
+"use strict";
+// ======================= ตั้งค่าที่ฝังในไฟล์ (ไม่บังคับ) =======================
+// ใส่ firebaseConfig ตรงนี้ได้เลย ถ้าไม่อยากวางในหน้าตั้งค่า เช่น { apiKey:"...", databaseURL:"...", ... }
+const FIREBASE_CONFIG = null;
+
+// ======================= utils =======================
+const W = 1000, H = 750;
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtT = (ms) => { const s = Math.max(0, ms / 1000); return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0") + "." + Math.floor((s * 10) % 10); };
+const fmtDate = (t) => new Date(t).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+function toast(msg, ms = 2200) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), ms); }
+function loading(on, txt = "") { $("#loading").classList.toggle("hidden", !on); $("#loadingText").textContent = txt; }
+function modal(html) { $("#sheet").innerHTML = html; $("#modal").classList.remove("hidden"); }
+function closeModal() { $("#modal").classList.add("hidden"); }
+function go(id) {
+  $$(".screen").forEach((s) => s.classList.remove("show"));
+  $("#sc-" + id).classList.add("show");
+  if (id === "home") renderHome();
+  if (id === "gallery") renderGallery();
+  if (id === "settings") loadSettingsUI();
+  if (id === "online") renderOnlineHome();
+  if (id === "create") resetCreate();
+}
+function starsOf(q) { return q >= 85 ? 3 : q >= 70 ? 2 : q >= 50 ? 1 : 0; }
+function starStr(n) { return "★".repeat(n) + "☆".repeat(3 - n); }
+
+// ======================= settings =======================
+const SET = Object.assign({ brush: 5, guideOp: 0.85, finger: false, autoDemo: true, voice: false, showRef: false, name: "", key: "", fb: "" },
+  JSON.parse(localStorage.getItem("wk_set") || "{}"));
+function persistSet() { localStorage.setItem("wk_set", JSON.stringify(SET)); }
+function loadSettingsUI() {
+  $("#sName").value = SET.name; $("#sBrush").value = SET.brush; $("#sBrushV").textContent = SET.brush;
+  $("#sAuto").checked = SET.autoDemo; $("#sVoice").checked = SET.voice; $("#sFinger").checked = SET.finger; $("#sRef").checked = SET.showRef;
+  $("#sKey").value = SET.key; $("#sFb").value = SET.fb;
+}
+$("#sBrush").oninput = (e) => ($("#sBrushV").textContent = e.target.value);
+function saveSettings() {
+  SET.name = $("#sName").value.trim(); SET.brush = +$("#sBrush").value; SET.autoDemo = $("#sAuto").checked; SET.voice = $("#sVoice").checked;
+  SET.finger = $("#sFinger").checked; SET.showRef = $("#sRef").checked; SET.key = $("#sKey").value.trim(); SET.fb = $("#sFb").value.trim();
+  persistSet();
+}
+async function wipeAll() {
+  if (!confirm("ลบบทเรียน ผลงาน และสถิติทั้งหมดในเครื่องนี้?")) return;
+  await DB.clear("lessons"); await DB.clear("works");
+  Object.keys(localStorage).filter((k) => k.startsWith("wk_")).forEach((k) => localStorage.removeItem(k));
+  location.reload();
+}
+
+// ======================= IndexedDB =======================
+const DB = {
+  db: null,
+  open() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("wadkeng", 1);
+      r.onupgradeneeded = () => { const d = r.result; d.createObjectStore("lessons", { keyPath: "id" }); d.createObjectStore("works", { keyPath: "id" }); };
+      r.onsuccess = () => { this.db = r.result; res(); };
+      r.onerror = () => rej(r.error);
+    });
+  },
+  tx(store, mode, fn) {
+    return new Promise((res, rej) => {
+      const t = this.db.transaction(store, mode); const s = t.objectStore(store); const q = fn(s);
+      t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error);
+    });
+  },
+  put(st, o) { return this.tx(st, "readwrite", (s) => s.put(o)); },
+  get(st, k) { return this.tx(st, "readonly", (s) => s.get(k)); },
+  all(st) { return this.tx(st, "readonly", (s) => s.getAll()); },
+  del(st, k) { return this.tx(st, "readwrite", (s) => s.delete(k)); },
+  clear(st) { return this.tx(st, "readwrite", (s) => s.clear()); },
+};
+
+// ======================= geometry / scoring =======================
+const mpath = () => $("#mpath");
+function pathLen(d) { try { mpath().setAttribute("d", d); const l = mpath().getTotalLength(); return isFinite(l) ? l : 0; } catch { return 0; } }
+function pathStart(d) { try { mpath().setAttribute("d", d); const p = mpath().getPointAtLength(0); return [p.x, p.y]; } catch { return null; } }
+function lessonPar(L) {
+  const len = L.steps.reduce((a, s) => a + s.paths.reduce((b, d) => b + pathLen(d), 0), 0);
+  return Math.round((len / 320 + 2.5 * L.steps.length) * 1000); // ms
+}
+function widthOf(st, p) { return st.e ? 30 : (st.w || SET.brush) * (0.35 + 1.3 * p); }
+function drawStrokeTo(c, st, k, o = {}) {
+  const p = st.pts; if (!p || !p.length) return;
+  c.save(); c.setTransform(k, 0, 0, k, o.ox || 0, o.oy || 0);
+  c.lineCap = "round"; c.lineJoin = "round";
+  c.globalCompositeOperation = st.e ? "destination-out" : "source-over";
+  c.strokeStyle = c.fillStyle = o.color || st.c || "#2b2b3a";
+  if (p.length === 1) { const w = o.width ? (st.e ? 30 : o.width) : widthOf(st, p[0][2]); c.beginPath(); c.arc(p[0][0], p[0][1], w / 2, 0, 7); c.fill(); }
+  else if (o.width) {
+    c.lineWidth = st.e ? 30 : o.width; c.beginPath(); c.moveTo(p[0][0], p[0][1]);
+    for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.stroke();
+  } else {
+    for (let i = 1; i < p.length; i++) { c.lineWidth = widthOf(st, p[i][2]); c.beginPath(); c.moveTo(p[i - 1][0], p[i - 1][1]); c.lineTo(p[i][0], p[i][1]); c.stroke(); }
+  }
+  c.restore();
+}
+function drawAll(canvas, strokes, opt = {}) {
+  const c = canvas.getContext("2d"); const k = canvas.width / W;
+  c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, canvas.width, canvas.height);
+  if (opt.bg) { c.fillStyle = opt.bg; c.fillRect(0, 0, canvas.width, canvas.height); }
+  // วาดลงเลเยอร์แยก เพื่อให้ยางลบไม่เจาะพื้นหลัง
+  const lay = document.createElement("canvas"); lay.width = canvas.width; lay.height = canvas.height;
+  const lc = lay.getContext("2d"); for (const st of strokes) drawStrokeTo(lc, st, k, opt);
+  c.drawImage(lay, 0, 0);
+}
+const MW = 250, MH = 188, MK = 0.25;
+function mctx() { const c = document.createElement("canvas"); c.width = MW; c.height = MH; return c.getContext("2d", { willReadFrequently: true }); }
+function alphaMask(c) { const d = c.getImageData(0, 0, MW, MH).data; const a = new Uint8Array(MW * MH); for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 60 ? 1 : 0; return a; }
+function maskPaths(paths, lw) {
+  const c = mctx(); c.setTransform(MK, 0, 0, MK, 0, 0); c.lineWidth = lw; c.lineCap = "round"; c.lineJoin = "round"; c.strokeStyle = "#000";
+  for (const d of paths) { try { c.stroke(new Path2D(d)); } catch {} }
+  return alphaMask(c);
+}
+function maskStrokes(strokes, lw) { const c = mctx(); for (const st of strokes) drawStrokeTo(c, st, MK, { width: lw }); return alphaMask(c); }
+function stepQuality(L, idx, strokes) {
+  const mine = strokes.filter((s) => s.s === idx);
+  const cur = L.steps[idx].paths;
+  const allowed = L.steps.slice(0, idx + 1).flatMap((s) => s.paths);
+  if (!mine.some((s) => !s.e)) return 0;
+  const GT = maskPaths(cur, 4), UF = maskStrokes(mine, 30), UT = maskStrokes(mine, 6), GF = maskPaths(allowed, 30);
+  let g = 0, gc = 0, u = 0, uc = 0;
+  for (let i = 0; i < GT.length; i++) {
+    if (GT[i]) { g++; if (UF[i]) gc++; }
+    if (UT[i]) { u++; if (GF[i]) uc++; }
+  }
+  if (!g || !u) return 0;
+  const cov = gc / g, prec = uc / u;
+  return Math.round(100 * (0.65 * Math.min(1, cov / 0.92) + 0.35 * Math.min(1, prec / 0.9)));
+}
+function raceScore(q, timeMs, parMs) {
+  const sp = Math.min(1, parMs / Math.max(1, timeMs));
+  const speedPts = q >= 60 ? Math.round(sp * 300) : 0;
+  return { quality: q, speedPts, qualityPts: Math.round(q * 7), total: Math.round(q * 7) + speedPts };
+}
+
+// ======================= speech =======================
+function say(t) {
+  try { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(t); u.lang = "th-TH"; u.rate = 0.95;
+    const v = speechSynthesis.getVoices().find((v) => v.lang && v.lang.startsWith("th")); if (v) u.voice = v; speechSynthesis.speak(u); } catch {}
+}
+
+// ======================= Board (กระดาษวาด) =======================
+class Board {
+  constructor(host, opt = {}) {
+    this.host = host; this.opt = opt;
+    host.innerHTML = `<div class="bwrap"><div class="paper"><img class="refimg"><canvas class="ghost"></canvas><canvas class="ink"></canvas><svg class="guide" viewBox="0 0 1000 750" preserveAspectRatio="none"></svg></div></div>`;
+    this.wrap = host.querySelector(".bwrap"); this.paper = host.querySelector(".paper");
+    this.ink = host.querySelector("canvas.ink"); this.gh = host.querySelector("canvas.ghost");
+    this.svg = host.querySelector("svg"); this.refimg = host.querySelector(".refimg");
+    this.ictx = this.ink.getContext("2d"); this.gctx = this.gh.getContext("2d");
+    this.strokes = []; this.step = 0; this.eraser = false; this.enabled = true; this.cur = null;
+    this.t0 = performance.now(); this.z = { s: 1, x: 0, y: 0 }; this.touches = new Map();
+    this.guideOp = SET.guideOp; this.ghost = null;
+    const P = this.paper;
+    P.addEventListener("pointerdown", (e) => this.down(e));
+    P.addEventListener("pointermove", (e) => this.move(e));
+    P.addEventListener("pointerup", (e) => this.up(e));
+    P.addEventListener("pointercancel", (e) => this.up(e));
+    P.addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
+    this.ro = new ResizeObserver(() => this.fit()); this.ro.observe(host);
+  }
+  destroy() { this.ro.disconnect(); this.demoStop = true; }
+  fit() {
+    const r = this.host.getBoundingClientRect(); const pw = r.width - 20, ph = r.height - 20;
+    if (pw <= 0 || ph <= 0) return;
+    let w = pw, h = w * 0.75; if (h > ph) { h = ph; w = h / 0.75; }
+    this.paper.style.width = w + "px"; this.paper.style.height = h + "px";
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    for (const c of [this.ink, this.gh]) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    this.k = this.ink.width / W; this.redraw(); this.redrawGhost();
+  }
+  setLesson(L, mode) { this.L = L; this.mode = mode; this.refimg.src = L.ref || ""; this.refimg.style.opacity = SET.showRef && L.ref ? 0.25 : 0; }
+  setStep(i) { this.step = i; this.renderGuide(); }
+  // ----- guide -----
+  visibleSteps() {
+    const m = this.mode; const out = [];
+    for (let i = 0; i <= this.step; i++) if (m === "full" || (m === "frame" && i === 0)) out.push(i);
+    return out;
+  }
+  renderGuide() {
+    if (!this.L) return;
+    const vis = this.visibleSteps(); let h = "";
+    for (const i of vis) {
+      const curStep = i === this.step;
+      for (const d of this.L.steps[i].paths)
+        h += curStep
+          ? `<path d="${esc(d)}" fill="none" stroke="#ff7a3d" stroke-width="4" stroke-dasharray="12 9" stroke-linecap="round" opacity="${this.guideOp}"/>`
+          : `<path d="${esc(d)}" fill="none" stroke="#9aa4b5" stroke-width="3" stroke-linecap="round" opacity="${this.guideOp * 0.45}"/>`;
+    }
+    // จุดเริ่ม + ลำดับเส้น
+    if (vis.includes(this.step)) {
+      this.L.steps[this.step].paths.forEach((d, n) => {
+        const p = pathStart(d); if (!p) return;
+        h += `<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}"/><text x="${p[0] + 11}" y="${p[1] - 9}" font-size="20" font-weight="700" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}">${n + 1}</text>`;
+      });
+    }
+    h += `<g id="demoG"></g>`;
+    this.svg.innerHTML = h;
+  }
+  async demo() {
+    if (!this.L) return;
+    this.demoStop = true; await sleep(30); this.demoStop = false;
+    const g = this.svg.querySelector("#demoG"); if (!g) return;
+    g.innerHTML = "";
+    const NS = "http://www.w3.org/2000/svg";
+    for (const d of this.L.steps[this.step].paths) {
+      if (this.demoStop) break;
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d); p.setAttribute("fill", "none"); p.setAttribute("stroke", "#3d7bff"); p.setAttribute("stroke-width", "6"); p.setAttribute("stroke-linecap", "round");
+      g.appendChild(p);
+      const len = p.getTotalLength() || 1; p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
+      const dot = document.createElementNS(NS, "circle"); dot.setAttribute("r", "11"); dot.setAttribute("fill", "#3d7bff"); g.appendChild(dot);
+      const dur = Math.max(500, Math.min(2500, len / 0.4));
+      const t0 = performance.now();
+      await new Promise((res) => {
+        const f = (t) => {
+          if (this.demoStop) return res();
+          const k = Math.min(1, (t - t0) / dur); p.style.strokeDashoffset = len * (1 - k);
+          const pt = p.getPointAtLength(len * k); dot.setAttribute("cx", pt.x); dot.setAttribute("cy", pt.y);
+          k < 1 ? requestAnimationFrame(f) : res();
+        };
+        requestAnimationFrame(f);
+      });
+      dot.remove(); await sleep(150);
+    }
+    await sleep(700);
+    if (!this.demoStop) { g.style.transition = "opacity .6s"; g.style.opacity = 0; await sleep(650); g.innerHTML = ""; g.style.opacity = 1; }
+  }
+  // ----- input -----
+  canDraw(e) { return e.pointerType === "pen" || e.pointerType === "mouse" || (e.pointerType === "touch" && SET.finger); }
+  pos(e) { const r = this.paper.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * W, ((e.clientY - r.top) / r.height) * H]; }
+  down(e) {
+    if (!this.canDraw(e)) {
+      this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touches.size === 2) this.pinchStart();
+      return;
+    }
+    if (!this.enabled || this.cur) return;
+    e.preventDefault();
+    try { this.paper.setPointerCapture(e.pointerId); } catch {}
+    this.demoStop = true;
+    this.pid = e.pointerId;
+    this.cur = { s: this.step, e: this.eraser ? 1 : 0, w: SET.brush, pts: [] };
+    this.addPt(e);
+  }
+  move(e) {
+    if (this.touches.has(e.pointerId)) { this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (this.touches.size === 2) this.pinchMove(); return; }
+    if (!this.cur || e.pointerId !== this.pid) return;
+    const evs = (e.getCoalescedEvents && e.getCoalescedEvents()) || []; (evs.length ? evs : [e]).forEach((ev) => this.addPt(ev));
+  }
+  up(e) {
+    if (this.touches.has(e.pointerId)) { this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinchEnd(); return; }
+    if (!this.cur || e.pointerId !== this.pid) return;
+    const st = this.cur; this.cur = null;
+    if (st.pts.length === 1) drawStrokeTo(this.ictx, st, this.k);
+    this.strokes.push(st);
+    this.opt.onStroke && this.opt.onStroke(st);
+  }
+  addPt(e) {
+    const [x, y] = this.pos(e);
+    const p = e.pointerType === "pen" ? e.pressure || 0.5 : 0.5;
+    const pt = [Math.round(x * 10) / 10, Math.round(y * 10) / 10, Math.round(p * 100) / 100, Math.round(performance.now() - this.t0)];
+    const a = this.cur.pts[this.cur.pts.length - 1]; this.cur.pts.push(pt);
+    if (a) drawStrokeTo(this.ictx, { ...this.cur, pts: [a, pt] }, this.k);
+  }
+  pinchStart() {
+    const [a, b] = [...this.touches.values()];
+    const wr = this.wrap.getBoundingClientRect();
+    this.pz = { d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, z: { ...this.z },
+      nat: { x: wr.left + this.paper.offsetLeft, y: wr.top + this.paper.offsetTop } };
+  }
+  pinchMove() {
+    if (!this.pz) return; const [a, b] = [...this.touches.values()]; const P = this.pz;
+    const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const s = Math.max(1, Math.min(4, (P.z.s * d) / P.d));
+    const ux = (P.m.x - P.nat.x - P.z.x) / P.z.s, uy = (P.m.y - P.nat.y - P.z.y) / P.z.s;
+    this.z = { s, x: m.x - P.nat.x - ux * s, y: m.y - P.nat.y - uy * s }; this.applyZoom();
+  }
+  pinchEnd() { this.pz = null; if (this.z.s < 1.05) this.resetZoom(); }
+  applyZoom() { this.paper.style.transform = `translate(${this.z.x}px,${this.z.y}px) scale(${this.z.s})`; }
+  resetZoom() { this.z = { s: 1, x: 0, y: 0 }; this.applyZoom(); }
+  // ----- strokes -----
+  redraw() { if (!this.k) return; this.ictx.setTransform(1, 0, 0, 1, 0, 0); this.ictx.clearRect(0, 0, this.ink.width, this.ink.height); for (const s of this.strokes) drawStrokeTo(this.ictx, s, this.k); }
+  undo() { for (let i = this.strokes.length - 1; i >= 0; i--) if (this.strokes[i].s === this.step) { this.strokes.splice(i, 1); break; } this.redraw(); this.opt.onChange && this.opt.onChange(); }
+  clearStep() { this.strokes = this.strokes.filter((s) => s.s !== this.step); this.redraw(); this.opt.onChange && this.opt.onChange(); }
+  // ----- ghost -----
+  setGhost(strokes) { this.ghost = strokes; this.ghostT = 0; this.redrawGhost(); }
+  redrawGhost() {
+    const c = this.gctx; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.gh.width, this.gh.height);
+    if (!this.ghost) return;
+    for (const st of this.ghost) { const pts = st.pts.filter((p) => p[3] <= this.ghostT); if (pts.length) drawStrokeTo(c, { ...st, pts }, this.k, { color: "#3d7bff" }); }
+  }
+  ghostAt(t) { this.ghostT = t; this.redrawGhost(); }
+}
+
+// ======================= sample lessons =======================
+const circ = (cx, cy, rx, ry = rx) => `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 0 ${cx - rx} ${cy}`;
+const SAMPLES = [
+  { id: "s-cat", name: "แมวนั่ง", sample: true, steps: [
+    { title: "โครงหัวและตัว", text: "วาดวงกลมเป็นหัว วงรีใหญ่เป็นตัว แล้วขีดเส้นกลางหน้าและเส้นแนวตาเบา ๆ ช่วยกะตำแหน่ง", paths: [circ(500, 250, 120), circ(500, 520, 140, 150), "M 500 135 L 500 365", "M 385 240 L 615 240"] },
+    { title: "หูแหลม", text: "หูเป็นสามเหลี่ยม เริ่มจากขอบหัวขึ้นไปที่ปลายหู แล้วลงมาอีกด้าน", paths: ["M 405 180 L 420 92 L 468 140", "M 532 140 L 580 92 L 595 180"] },
+    { title: "ตา จมูก ปาก", text: "ตาวางบนเส้นแนวตา ห่างจากเส้นกลางเท่ากันทั้งสองข้าง จมูกเป็นสามเหลี่ยมเล็ก ปากเหมือนเลข 3 นอน", paths: [circ(455, 245, 18, 24), circ(545, 245, 18, 24), "M 488 285 L 512 285 L 500 299 Z", "M 500 299 Q 486 322 466 308", "M 500 299 Q 514 322 534 308"] },
+    { title: "หนวด", text: "ลากหนวดจากข้างจมูกออกไปด้านนอก ข้างละ 2 เส้น ลากเร็ว ๆ เส้นจะตรงสวย", paths: ["M 440 290 L 355 272", "M 440 302 L 355 308", "M 560 290 L 645 272", "M 560 302 L 645 308"] },
+    { title: "ขาและหาง", text: "ขาหน้าเป็นแท่งยาวปลายมน หางโค้งขึ้นเหมือนตัว S ทำให้แมวดูมีชีวิต", paths: ["M 440 610 L 440 668 Q 460 684 482 668 L 482 615", "M 518 615 L 518 668 Q 540 684 560 668 L 560 610", "M 635 570 Q 765 565 742 432 Q 732 392 700 404"] },
+    { title: "ลายและแรเงา", text: "ขีดลายสั้น ๆ บนหัวและตัว แล้วแรเงาเส้นเอียงใต้ตัวด้านขวา เพื่อให้ดูมีมิติ", paths: ["M 480 150 L 486 176", "M 500 146 L 500 174", "M 520 150 L 514 176", "M 385 470 Q 405 482 420 470", "M 378 520 Q 400 532 416 520", "M 600 470 Q 584 482 572 470", "M 580 640 L 610 600", "M 600 648 L 628 610", "M 620 652 L 640 625"] },
+  ] },
+  { id: "s-fish", name: "ปลาน้อย", sample: true, steps: [
+    { title: "ตัวปลา", text: "เริ่มจากรูปใบไม้นอน ส่วนหัวโค้งกว้าง ปลายด้านหางแคบลง", paths: ["M 250 375 Q 450 180 700 375 Q 450 570 250 375 Z"] },
+    { title: "หาง", text: "หางเป็นรูปสามเหลี่ยมเว้า ต่อจากปลายตัวปลา", paths: ["M 700 375 L 820 280 L 795 375 L 820 470 Z"] },
+    { title: "ตาและเหงือก", text: "ตากลมอยู่ใกล้หัว เหงือกเป็นเส้นโค้งเหมือนวงเล็บ", paths: [circ(352, 352, 22), circ(352, 352, 8), "M 425 298 Q 458 375 425 452"] },
+    { title: "ครีบ", text: "ครีบบนและครีบล่างโค้งออกจากตัว เหมือนใบเรือเล็ก ๆ", paths: ["M 450 262 Q 500 170 585 245", "M 480 492 Q 525 560 585 505"] },
+    { title: "เกล็ดและฟองน้ำ", text: "เกล็ดเป็นรูปตัว U คว่ำเรียงกัน ฟองน้ำเป็นวงกลมเล็กใหญ่ลอยขึ้นไป", paths: ["M 490 330 Q 515 350 490 372", "M 540 335 Q 565 355 540 377", "M 515 380 Q 540 400 515 422", "M 565 385 Q 590 405 565 427", circ(250, 260, 16), circ(220, 200, 10), circ(245, 150, 6)] },
+  ] },
+  { id: "s-house", name: "บ้านหลังเล็ก", sample: true, steps: [
+    { title: "เส้นพื้นและตัวบ้าน", text: "ขีดเส้นพื้นก่อน แล้ววาดสี่เหลี่ยมใหญ่เป็นตัวบ้านวางบนพื้น", paths: ["M 150 650 L 850 650", "M 300 650 L 300 390 L 700 390 L 700 650"] },
+    { title: "หลังคา", text: "หลังคาเป็นสามเหลี่ยมยื่นเลยตัวบ้านเล็กน้อยทั้งสองข้าง", paths: ["M 260 400 L 500 190 L 740 400 Z"] },
+    { title: "ประตูและปล่องไฟ", text: "ประตูอยู่ตรงกลาง สูงประมาณครึ่งหนึ่งของผนัง ปล่องไฟอยู่บนหลังคาด้านขวา", paths: ["M 455 650 L 455 520 Q 500 490 545 520 L 545 650", "M 600 290 L 600 210 L 650 210 L 650 333"] },
+    { title: "หน้าต่าง", text: "หน้าต่างสองบานสูงเท่ากัน แล้วขีดกากบาทแบ่งเป็น 4 ช่อง", paths: ["M 335 440 L 420 440 L 420 515 L 335 515 Z", "M 377 440 L 377 515", "M 335 477 L 420 477", "M 580 440 L 665 440 L 665 515 L 580 515 Z", "M 622 440 L 622 515", "M 580 477 L 665 477"] },
+    { title: "รายละเอียด", text: "เติมลูกบิดประตู ควันจากปล่องไฟ และพุ่มไม้ข้างบ้าน", paths: [circ(530, 590, 6), "M 625 200 Q 605 170 630 150 Q 655 130 635 100", "M 200 650 Q 190 600 230 595 Q 245 560 280 590 Q 310 600 300 650", "M 720 650 Q 712 610 745 605 Q 760 575 790 600 Q 815 612 805 650"] },
+  ] },
+];
+async function seedSamples() {
+  if (localStorage.getItem("wk_seeded")) return;
+  for (const s of SAMPLES) { const L = { ...s, createdAt: Date.now(), thumb: lessonThumb(s), ref: null }; L.par = lessonPar(L); await DB.put("lessons", L); }
+  localStorage.setItem("wk_seeded", "1");
+}
+function lessonThumb(L) {
+  const c = document.createElement("canvas"); c.width = 320; c.height = 240; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, 320, 240); x.setTransform(0.32, 0, 0, 0.32, 0, 0);
+  x.strokeStyle = "#2b2b3a"; x.lineWidth = 6; x.lineCap = "round"; x.lineJoin = "round";
+  for (const s of L.steps) for (const d of s.paths) { try { x.stroke(new Path2D(d)); } catch {} }
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+// ======================= HOME =======================
+async function renderHome() {
+  const ls = (await DB.all("lessons")).sort((a, b) => b.createdAt - a.createdAt);
+  const best = (id) => JSON.parse(localStorage.getItem("wk_best_" + id) || "null");
+  $("#lessonGrid").innerHTML = `<div class="card add" onclick="go('create')"><b>＋</b>บทเรียนใหม่<br><span class="muted">จากภาพตัวอย่าง</span></div>` +
+    ls.map((L) => { const b = best(L.id); return `<div class="card" onclick="lessonMenu('${L.id}')"><img src="${L.thumb}"><div class="t">${esc(L.name)}</div><div class="s">${L.steps.length} ขั้น${b ? " · 🏆 " + b.score : ""}</div>${L.sample ? '<span class="badge">ตัวอย่าง</span>' : ""}</div>`; }).join("");
+}
+async function lessonMenu(id) {
+  const L = await DB.get("lessons", id);
+  modal(`<h3>${esc(L.name)}</h3>
+  <div class="col">
+    <button class="pri big" onclick="closeModal();startLearn('${id}','full')">✏️ หัดวาด · ระดับ 1 (มีเส้นนำครบ)</button>
+    <button class="big" onclick="closeModal();startLearn('${id}','frame')">✏️ ระดับ 2 (เส้นนำเฉพาะโครง)</button>
+    <button class="big" onclick="closeModal();startLearn('${id}','free')">✏️ ระดับ 3 (วาดเองทั้งภาพ)</button>
+    <button class="blu big" onclick="closeModal();openRaceSetup('${id}')">🏁 แข่งวาด</button>
+    <div class="row"><button style="flex:1" onclick="closeModal();progressOf('${id}')">📈 พัฒนาการ</button>
+    <button style="flex:1;color:#c0392b" onclick="delLesson('${id}')">🗑 ลบบทเรียน</button></div>
+  </div>`);
+}
+async function delLesson(id) { if (!confirm("ลบบทเรียนนี้? (ผลงานยังอยู่ในสมุดผลงาน)")) return; await DB.del("lessons", id); closeModal(); renderHome(); }
+
+// ======================= CREATE (AI) =======================
+const C = { b64: null, ref: null, level: "normal", steps: null, name: "" };
+const LV = ["easy", "normal", "detail"];
+function resetCreate() {
+  Object.assign(C, { b64: null, ref: null, steps: null, name: "" });
+  $("#pickImg").classList.add("hidden"); $("#pickBox span").classList.remove("hidden");
+  $("#btnGen").disabled = true; $("#genOut").innerHTML = "ขั้นตอนจะแสดงที่นี่"; $("#genBtns").classList.add("hidden"); $("#cName").value = "";
+}
+$("#cLevel").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; C.level = b.dataset.l; $$("#cLevel button").forEach((x) => x.classList.toggle("on", x === b)); };
+$("#fileIn").onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.src = URL.createObjectURL(f); await img.decode().catch(() => {});
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
+  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight); const w = img.naturalWidth * s, h = img.naturalHeight * s;
+  x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  C.ref = c.toDataURL("image/jpeg", 0.8); C.b64 = C.ref.split(",")[1];
+  $("#pickImg").src = C.ref; $("#pickImg").classList.remove("hidden"); $("#pickBox span").classList.add("hidden");
+  $("#btnGen").disabled = false; e.target.value = "";
+};
+$("#btnGen").onclick = () => generate();
+function regen(dir) { C.level = LV[Math.max(0, Math.min(2, LV.indexOf(C.level) + dir))]; $$("#cLevel button").forEach((x) => x.classList.toggle("on", x.dataset.l === C.level)); generate(); }
+
+function buildPrompt(level, hint) { // ต้องตรงกับ netlify/edge-functions/steps.js
+  const L = { easy: { n: 5, detail: "Keep it simple: only the main shapes and the most important details. Max 40 paths total." },
+    normal: { n: 7, detail: "Moderate detail. Max 70 paths total." }, detail: { n: 10, detail: "More details and texture, but still traceable by a child. Max 110 paths total." } }[level];
+  return `You are a friendly drawing teacher for an 11-year-old Thai child.
+The image is exactly 1000 x 750 pixels (origin top-left). Create a step-by-step drawing lesson that TRACES THIS PICTURE:
+every line must lie exactly on the subject's real contours/features in the image so the child can trace over it.
+${hint ? `The subject is probably: ${hint}.` : ""}
+Make exactly ${L.n} steps that follow a real drawing method:
+- Step 1: light construction — simple shapes (circles, ovals, boxes) for the main masses + 1-3 guide lines for proportion/direction.
+- Middle steps: main outlines part by part (big parts first, then smaller parts).
+- Later steps: details (eyes, patterns, textures).
+- Last step: a few simple shading/hatching lines on the shadow side.
+${L.detail}
+Each step has 1-14 paths. Each path is an SVG path "d" string using ONLY absolute commands M, L, Q, C, Z with integer coordinates inside 0..1000 x 0..750.
+Use smooth curves (Q/C) for organic shapes. One continuous stroke per path (draw it in the order a person would draw it). Ignore the background unless it is part of the subject.
+Write in Thai: "name" (short subject name), and for each step "title" (max 25 characters) and "text" (1-2 short sentences: what to draw now and a technique tip / why, friendly for an 11-year-old).
+Return ONLY JSON: {"name":"...","steps":[{"title":"...","text":"...","paths":["M 100 200 Q 150 120 200 200"]}]}`;
+}
+async function aiViaNetlify(hint) {
+  const r = await fetch("/api/steps", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: C.b64, level: C.level, hint }) });
+  if (r.status === 404 || r.status === 405) throw Object.assign(new Error("no-func"), { noFunc: true });
+  const t = (await r.text()).trim(); let j;
+  try { j = JSON.parse(t); } catch { throw new Error("เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ"); }
+  if (!j.ok) throw new Error(j.error || "AI error"); return j;
+}
+async function aiDirect(hint) {
+  const body = { contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: C.b64 } }, { text: buildPrompt(C.level, hint) }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.4 } };
+  let last = "";
+  for (const m of ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"]) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": SET.key }, body: JSON.stringify(body) });
+    if (r.status === 404) { last = m + " not found"; continue; }
+    const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || "Gemini " + r.status);
+    const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").replace(/^```(json)?/i, "").replace(/```\s*$/, "").trim();
+    return JSON.parse(txt);
+  }
+  throw new Error(last);
+}
+function cleanSteps(steps) {
+  return (steps || []).map((s) => ({ title: String(s.title || "").slice(0, 40), text: String(s.text || "").slice(0, 300),
+    paths: (s.paths || []).filter((d) => typeof d === "string" && /^\s*M/i.test(d) && pathLen(d) > 3).slice(0, 20) })).filter((s) => s.paths.length);
+}
+async function generate() {
+  if (!C.b64) return;
+  if (!navigator.onLine) return toast("ต้องต่อเน็ตตอนให้ AI สร้างขั้นตอน");
+  const hint = $("#cName").value.trim();
+  loading(true, "AI กำลังดูภาพและแยกขั้นตอน... (10–40 วินาที)");
+  try {
+    let j;
+    try { j = await aiViaNetlify(hint); }
+    catch (e) { if (e.noFunc && SET.key) j = await aiDirect(hint); else if (e.noFunc) throw new Error("ไม่พบฟังก์ชัน AI บน Netlify — ใส่ Gemini key ในหน้าตั้งค่า"); else throw e; }
+    const steps = cleanSteps(j.steps);
+    if (steps.length < 2) throw new Error("AI แยกขั้นตอนไม่สำเร็จ ลองกดสร้างใหม่");
+    C.steps = steps; C.name = hint || j.name || "ภาพของฉัน"; if (!hint) $("#cName").value = C.name;
+    renderGenPreview();
+  } catch (e) { toast("❌ " + e.message, 4000); }
+  loading(false);
+}
+function stepSvg(L, upto, withRef) {
+  let h = `<svg viewBox="0 0 1000 750">`;
+  if (withRef && L.ref) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.22"/>`;
+  for (let i = 0; i <= upto; i++) for (const d of L.steps[i].paths)
+    h += `<path d="${esc(d)}" fill="none" stroke="${i === upto ? "#ff7a3d" : "#5b6170"}" stroke-width="${i === upto ? 7 : 5}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return h + `</svg>`;
+}
+function renderGenPreview() {
+  const L = { steps: C.steps, ref: C.ref };
+  $("#genOut").innerHTML = `<div class="prev-steps">${C.steps.map((s, i) => `<div class="card">${stepSvg(L, i, true)}<div class="t">${i + 1}. ${esc(s.title)}</div><div class="s">${esc(s.text)}</div></div>`).join("")}</div>`;
+  $("#genBtns").classList.remove("hidden");
+}
+async function saveLesson() {
+  const L = { id: uid(), name: $("#cName").value.trim() || C.name, createdAt: Date.now(), steps: C.steps, ref: C.ref };
+  L.thumb = lessonThumb(L); L.par = lessonPar(L);
+  await DB.put("lessons", L); toast("บันทึกบทเรียนแล้ว 🎉"); go("home");
+}
+
+// ======================= DRAW: LEARN =======================
+const D = { board: null, L: null, kind: "learn", mode: "full", scores: [], race: null };
+function openDrawScreen(L, kind, mode) {
+  D.L = L; D.kind = kind; D.mode = mode; D.scores = []; D.race = null;
+  go("draw");
+  if (D.board) D.board.destroy();
+  D.board = new Board($("#boardHost"), { onStroke: (st) => D.race && D.race.onStroke && D.race.onStroke(st) });
+  D.board.setLesson(L, mode); D.board.guideOp = SET.guideOp;
+  $("#dTitle").textContent = L.name; $("#dEx").src = L.ref || L.thumb;
+  const race = kind === "race";
+  $("#timer").classList.toggle("hidden", !race);
+  for (const id of ["#tDemo", "#tSay"]) $(id).classList.toggle("hidden", race);
+  $("#tGhost").classList.add("hidden"); $("#opps").classList.remove("show"); $("#opps").innerHTML = "";
+  D.board.eraser = false; $("#tEraser").classList.remove("on");
+  setStep(0);
+}
+async function startLearn(id, mode) { const L = await DB.get("lessons", id); openDrawScreen(L, "learn", mode); }
+function setStep(i) {
+  D.step = i; D.board.setStep(i);
+  const s = D.L.steps[i];
+  $("#stepTitle").textContent = `${i + 1}. ${s.title}`; $("#stepText").textContent = s.text;
+  $("#stepLbl").textContent = `ขั้น ${i + 1}/${D.L.steps.length}`;
+  $("#dDots").innerHTML = D.L.steps.map((_, k) => `<span class="${k === i ? "cur" : k < i ? "ok" : ""}">${k + 1}</span>`).join("");
+  $("#btnNext").textContent = i === D.L.steps.length - 1 ? "🏁 เสร็จแล้ว" : "✓ ต่อไป";
+  if (D.kind === "learn") {
+    if (SET.voice) say(s.title + " " + s.text);
+    if (SET.autoDemo && D.mode !== "free") setTimeout(() => D.board.step === i && D.board.demo(), 350);
+  }
+}
+function sayStep() { const s = D.L.steps[D.step]; say(s.title + " " + s.text); }
+function toggleEraser() { D.board.eraser = !D.board.eraser; $("#tEraser").classList.toggle("on", D.board.eraser); }
+function cycleOpacity() { const o = [0.85, 0.5, 0.25]; const n = o[(o.indexOf(D.board.guideOp) + 1) % o.length] ?? 0.85; D.board.guideOp = n; SET.guideOp = n; persistSet(); D.board.renderGuide(); toast("ความเข้มเส้นนำ " + Math.round(n * 100) + "%", 1000); }
+function exitDraw() {
+  if (D.race && D.race.online) { if (!confirm("ออกจากการแข่งออนไลน์?")) return; leaveRoom(); go("online"); return; }
+  if (D.board && D.board.strokes.length && !confirm("ออกโดยไม่บันทึก?")) return;
+  D.race = null; stopTimer(); go("home");
+}
+function nextStep() {
+  if (D.kind === "race") return raceNext();
+  const q = stepQuality(D.L, D.step, D.board.strokes); const st = starsOf(q);
+  if (q < 50) {
+    modal(`<h3>ยังไม่ค่อยตรงเส้นนะ</h3><div class="stars">${starStr(st)}</div><p>ตรงเส้นประมาณ ${q}% — ลองดูสาธิตแล้ววาดใหม่ หรือไปขั้นต่อไปก็ได้</p>
+      <div class="row"><button class="pri" onclick="closeModal();D.board.clearStep();D.board.demo()">ลองใหม่</button><button onclick="closeModal();learnAdvance(${q})">ไปต่อ</button></div>`);
+    return;
+  }
+  learnAdvance(q);
+}
+function learnAdvance(q) {
+  D.scores[D.step] = q;
+  toast(`${starStr(starsOf(q))}  ${q}%`, 1200);
+  if (D.step < D.L.steps.length - 1) return setStep(D.step + 1);
+  learnFinish();
+}
+async function learnFinish() {
+  const q = Math.round(D.scores.reduce((a, b) => a + (b || 0), 0) / D.L.steps.length);
+  const w = await saveWork({ lessonId: D.L.id, lessonName: D.L.name, mode: "learn", level: D.mode, strokes: D.board.strokes, q, player: SET.name });
+  const nextMode = D.mode === "full" ? "frame" : D.mode === "frame" ? "free" : null;
+  modal(`<h3>วาดเสร็จแล้ว! 🎉</h3><div class="stars">${starStr(starsOf(q))}</div><p>คุณภาพเฉลี่ย ${q}% · บันทึกลงสมุดผลงานแล้ว</p>
+    <div class="col">${nextMode ? `<button class="pri big" onclick="closeModal();startLearn('${D.L.id}','${nextMode}')">ด่านท้าทาย: ระดับ ${nextMode === "frame" ? 2 : 3} →</button>` : ""}
+    <button class="blu big" onclick="closeModal();openRaceSetup('${D.L.id}')">🏁 ลองแข่งจับเวลา</button>
+    <button onclick="closeModal();openWork('${w.id}')">ดูผลงาน</button><button onclick="closeModal();go('home')">หน้าแรก</button></div>`);
+}
+async function saveWork(o) {
+  const c = document.createElement("canvas"); c.width = 320; c.height = 240; drawAll(c, o.strokes, { bg: "#fff" });
+  const w = { id: uid(), date: Date.now(), thumb: c.toDataURL("image/jpeg", 0.8), ...o, strokes: o.strokes.map((s) => ({ ...s })) };
+  await DB.put("works", w); return w;
+}
+
+// ======================= RACE =======================
+const R = { lesson: null };
+let timerH = null;
+function stopTimer() { cancelAnimationFrame(timerH); timerH = null; }
+async function openRaceSetup(id) {
+  const L = await DB.get("lessons", id); if (!L.par) { L.par = lessonPar(L); DB.put("lessons", L); }
+  R.lesson = L; go("raceSetup");
+  $("#rsTitle").textContent = "แข่งวาด: " + L.name; $("#rsImg").src = L.ref || L.thumb; $("#rsPar").textContent = fmtT(L.par);
+  const b = JSON.parse(localStorage.getItem("wk_best_" + id) || "null");
+  $("#rsBest").innerHTML = b ? `สถิติดีที่สุด: <b>${b.score}</b> คะแนน (คุณภาพ ${b.q}% · ${fmtT(b.time)})` : "ยังไม่มีสถิติ — มาตั้งสถิติแรกกัน!";
+  $("#rsGhost").checked = !!b; $("#rsGhost").disabled = !b;
+  $("#rsP1").value = SET.name || ""; renderLb(id);
+}
+function renderLb(id) {
+  const lb = JSON.parse(localStorage.getItem("wk_lb_" + id) || "[]");
+  $("#rsLb").innerHTML = lb.length ? `<table class="lb"><tr><th>#</th><th>ชื่อ</th><th>คะแนน</th><th>คุณภาพ</th><th>เวลา</th></tr>${lb.map((r, i) => `<tr><td>${["🥇", "🥈", "🥉"][i] || i + 1}</td><td>${esc(r.name)}</td><td><b>${r.score}</b></td><td>${r.q}%</td><td>${fmtT(r.time)}</td></tr>`).join("")}</table>` : '<span class="muted">ยังไม่มีอันดับ</span>';
+}
+function addLb(id, r) {
+  const lb = JSON.parse(localStorage.getItem("wk_lb_" + id) || "[]"); lb.push(r); lb.sort((a, b) => b.score - a.score);
+  localStorage.setItem("wk_lb_" + id, JSON.stringify(lb.slice(0, 10)));
+}
+async function countdown(untilFn) {
+  const el = $("#countdown"); el.classList.remove("hidden");
+  for (;;) { const left = untilFn(); if (left <= 0) break; el.textContent = Math.ceil(left / 1000); await sleep(50); }
+  el.textContent = "วาด!"; setTimeout(() => el.classList.add("hidden"), 500);
+}
+// race core: opt = {L, name, ghost, online, startAtLocal, onStep, onStroke, onDone}
+async function runRace(opt) {
+  openDrawScreen(opt.L, "race", "full");
+  const race = (D.race = { ...opt, stepQ: [], done: false });
+  const B = D.board; B.enabled = false;
+  if (opt.ghost) { B.setGhost(opt.ghost); $("#tGhost").classList.remove("hidden"); $("#tGhost").classList.add("on"); }
+  $("#timer").textContent = "0:00.0";
+  const start = opt.startAtLocal || Date.now() + 3200;
+  await countdown(() => start - Date.now());
+  if (D.race !== race) return;
+  race.t0 = start; B.t0 = performance.now() - (Date.now() - start); B.enabled = true;
+  const tick = () => {
+    if (D.race !== race || race.done) return;
+    const t = Date.now() - race.t0; $("#timer").textContent = fmtT(t);
+    if (B.ghost && $("#tGhost").classList.contains("on")) B.ghostAt(t);
+    timerH = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function toggleGhost() { const on = !$("#tGhost").classList.contains("on"); $("#tGhost").classList.toggle("on", on); if (!on) D.board.ghostAt(-1); }
+function raceNext() {
+  const race = D.race; if (!race || race.done || !D.board.enabled) return;
+  const q = stepQuality(D.L, D.step, D.board.strokes); race.stepQ[D.step] = q;
+  race.onStep && race.onStep(D.step + 1, q);
+  if (D.step < D.L.steps.length - 1) { setStep(D.step + 1); toast(starStr(starsOf(q)), 700); return; }
+  race.done = true; stopTimer(); D.board.enabled = false;
+  const time = Date.now() - race.t0; const qAvg = Math.round(race.stepQ.reduce((a, b) => a + b, 0) / D.L.steps.length);
+  const sc = raceScore(qAvg, time, D.L.par || lessonPar(D.L));
+  $("#timer").textContent = fmtT(time);
+  race.onDone({ name: race.name, q: qAvg, time, ...sc, strokes: D.board.strokes.map((s) => ({ ...s })) });
+}
+// ----- solo -----
+async function startSolo() {
+  const L = R.lesson; let ghost = null;
+  const b = JSON.parse(localStorage.getItem("wk_best_" + L.id) || "null");
+  if (b && $("#rsGhost").checked) { const w = await DB.get("works", b.workId); if (w) ghost = w.strokes; }
+  const name = $("#rsP1").value.trim() || SET.name || "ฉัน";
+  runRace({ L, name, ghost, onDone: async (res) => {
+    const w = await saveWork({ lessonId: L.id, lessonName: L.name, mode: "race", strokes: res.strokes, q: res.q, time: res.time, score: res.total, player: name });
+    const isBest = !b || res.total > b.score;
+    if (isBest) localStorage.setItem("wk_best_" + L.id, JSON.stringify({ score: res.total, q: res.q, time: res.time, workId: w.id }));
+    addLb(L.id, { name, score: res.total, q: res.q, time: res.time, date: Date.now() });
+    showResults("ผลการแข่ง: " + L.name, [res], isBest ? `🎉 ทำลายสถิติ!${b ? ` (เดิม ${b.score})` : ""}` : `สถิติดีที่สุด ${b.score} — อีกนิดเดียว!`,
+      [["🔁 แข่งอีกครั้ง", `openRaceSetup('${L.id}')`]]);
+  } });
+}
+// ----- local 2 players -----
+async function startLocal2() {
+  const L = R.lesson; const n1 = $("#rsP1").value.trim() || "ผู้เล่น 1", n2 = $("#rsP2").value.trim() || "ผู้เล่น 2";
+  const results = [];
+  const after = async (res) => {
+    results.push(res);
+    await saveWork({ lessonId: L.id, lessonName: L.name, mode: "race", strokes: res.strokes, q: res.q, time: res.time, score: res.total, player: res.name });
+    addLb(L.id, { name: res.name, score: res.total, q: res.q, time: res.time, date: Date.now() });
+    if (results.length === 1) {
+      modal(`<h3>${esc(n1)} ได้ ${res.total} คะแนน</h3><p>ส่ง iPad ให้ <b>${esc(n2)}</b> แล้วกดเริ่มได้เลย (ยังไม่เฉลยว่าวาดออกมาเป็นยังไง 🤫)</p><button class="pri big" onclick="closeModal();go2()">${esc(n2)} เริ่ม!</button>`);
+    } else showResults("แข่ง 2 คน: " + L.name, results, "", [["🔁 แข่งอีกครั้ง", `openRaceSetup('${L.id}')`]]);
+  };
+  window.go2 = () => runRace({ L, name: n2, onDone: after });
+  runRace({ L, name: n1, onDone: after });
+}
+// ----- results -----
+function showResults(title, list, head, btns = []) {
+  go("result"); $("#rTitle").textContent = title;
+  $("#rHead").innerHTML = head ? `<div class="panel" style="margin-bottom:14px;font-size:22px;font-weight:700;text-align:center">${head}</div>` : "";
+  $("#rBtns").innerHTML = btns.map(([t, f]) => `<button class="pri" onclick="${f}">${t}</button>`).join("");
+  const sorted = [...list].sort((a, b) => b.total - a.total);
+  $("#rList").innerHTML = sorted.map((r, i) => `<div class="card">${sorted.length > 1 ? `<div class="rank">${["🥇", "🥈", "🥉", "4"][i]}</div>` : ""}
+    <canvas width="600" height="450" id="rc${i}"></canvas><div class="t" style="display:flex;justify-content:space-between"><span>${esc(r.name)}</span><span class="sc">${r.total}</span></div>
+    <div class="kv"><span>คุณภาพ ${r.q}% ${starStr(starsOf(r.q))}</span><span>${r.qualityPts} คะแนน</span></div>
+    <div class="kv"><span>เวลา ${fmtT(r.time)}</span><span>ความเร็ว ${r.speedPts}${r.q < 60 ? " (คุณภาพไม่ถึง 60%)" : ""}</span></div>
+    <button style="width:100%;margin-top:8px" onclick="replayInto($('#rc${i}'), RESULTS[${i}].strokes)">▶ ดูย้อนหลัง</button></div>`).join("");
+  window.RESULTS = sorted;
+  sorted.forEach((r, i) => drawAll($("#rc" + i), r.strokes, { bg: "#fff" }));
+  if (sorted.length > 1) setTimeout(() => sorted.forEach((r, i) => replayInto($("#rc" + i), r.strokes)), 400);
+}
+function replayInto(canvas, strokes, speed = 2) {
+  // บีบช่วงพักระหว่างเส้นไม่เกิน 0.4 วิ
+  const tl = []; let shift = 0, last = null;
+  for (const st of strokes) {
+    if (!st.pts.length) continue;
+    const s0 = st.pts[0][3]; if (last != null && s0 - last > 400) shift += s0 - last - 400;
+    tl.push({ ...st, pts: st.pts.map((p) => [p[0], p[1], p[2], p[3] - shift]) }); last = st.pts[st.pts.length - 1][3];
+  }
+  const base = tl.length ? tl[0].pts[0][3] : 0; const end = tl.length ? tl[tl.length - 1].pts.at(-1)[3] : 0;
+  const tok = (canvas._rp = {}); const t0 = performance.now();
+  const f = () => {
+    if (canvas._rp !== tok) return;
+    const t = base + (performance.now() - t0) * speed;
+    drawAll(canvas, tl.map((st) => ({ ...st, pts: st.pts.filter((p) => p[3] <= t) })), { bg: "#fff" });
+    if (t < end) requestAnimationFrame(f);
+  };
+  f();
+}
+
+// ======================= ONLINE (Firebase Realtime DB) =======================
+const ON = { db: null, code: null, room: null, host: false, offset: 0, pid: localStorage.getItem("wk_pid") || uid(), opp: {}, raceStarted: false, offs: [] };
+localStorage.setItem("wk_pid", ON.pid);
+function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement("script"); s.src = src; s.onload = res; s.onerror = () => rej(new Error("โหลด " + src + " ไม่ได้")); document.head.appendChild(s); }); }
+function fbConfig() {
+  if (FIREBASE_CONFIG) return FIREBASE_CONFIG;
+  if (!SET.fb) return null;
+  const m = SET.fb.match(/\{[\s\S]*\}/); if (!m) return null;
+  try { return new Function("return (" + m[0] + ")")(); } catch { return null; }
+}
+async function fbInit() {
+  if (ON.db) return;
+  const cfg = fbConfig(); if (!cfg || !cfg.databaseURL) throw new Error("ยังไม่ได้ใส่ Firebase config (ต้องมี databaseURL) ในหน้าตั้งค่า");
+  if (!navigator.onLine) throw new Error("ไม่มีอินเทอร์เน็ต");
+  if (!window.firebase) {
+    await loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js");
+    await loadScript("https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js");
+  }
+  if (!firebase.apps.length) firebase.initializeApp(cfg);
+  ON.db = firebase.database();
+  ON.db.ref(".info/serverTimeOffset").on("value", (s) => (ON.offset = s.val() || 0));
+}
+const serverNow = () => Date.now() + ON.offset;
+const myName = () => SET.name || "ผู้เล่น " + ON.pid.slice(-3).toUpperCase();
+async function renderOnlineHome() {
+  if (ON.code) return renderLobby();
+  const ls = (await DB.all("lessons")).sort((a, b) => b.createdAt - a.createdAt);
+  $("#onBody").innerHTML = `<div class="two">
+    <div class="panel col"><h2 style="margin:0">🔑 เข้าห้องเพื่อน</h2><input id="joinCode" inputmode="numeric" maxlength="4" placeholder="รหัสห้อง 4 หลัก" style="font-size:30px;text-align:center;letter-spacing:8px">
+      <button class="blu big" onclick="onlineJoin($('#joinCode').value)">เข้าห้อง</button>
+      <div class="muted">ชื่อที่แสดง: <b>${esc(myName())}</b> (แก้ได้ในตั้งค่า)</div></div>
+    <div class="panel col"><h2 style="margin:0">🏠 สร้างห้องใหม่ — เลือกภาพที่จะแข่ง</h2>
+      <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${ls.map((L) => `<div class="card" onclick="onlineCreateId('${L.id}')"><img src="${L.thumb}"><div class="t" style="font-size:15px">${esc(L.name)}</div></div>`).join("")}</div></div></div>`;
+}
+async function onlineCreateId(id) { onlineCreate(await DB.get("lessons", id)); }
+async function onlineCreate(L) {
+  try {
+    loading(true, "กำลังสร้างห้อง..."); await fbInit();
+    if (!L.par) L.par = lessonPar(L);
+    let code; for (let i = 0; i < 8; i++) { code = String(1000 + Math.floor(Math.random() * 9000)); if (!(await ON.db.ref("drawrace/rooms/" + code).get()).exists()) break; }
+    await ON.db.ref("drawrace/rooms/" + code).set({ host: ON.pid, state: "lobby", created: firebase.database.ServerValue.TIMESTAMP,
+      lesson: { id: L.id, name: L.name, steps: L.steps, par: L.par, thumb: L.thumb },
+      players: { [ON.pid]: { name: myName(), online: true, step: 0, q: 0, done: false } } });
+    loading(false); enterRoom(code, true);
+  } catch (e) { loading(false); toast("❌ " + e.message, 4000); }
+}
+async function onlineJoin(code) {
+  code = String(code || "").trim(); if (!/^\d{4}$/.test(code)) return toast("ใส่รหัส 4 หลัก");
+  try {
+    loading(true, "กำลังเข้าห้อง..."); await fbInit();
+    const s = await ON.db.ref("drawrace/rooms/" + code).get(); loading(false);
+    if (!s.exists()) return toast("ไม่พบห้องนี้");
+    const r = s.val(); if (r.state !== "lobby") return toast("ห้องนี้เริ่มแข่งไปแล้ว");
+    if (Object.keys(r.players || {}).length >= 4) return toast("ห้องเต็ม (สูงสุด 4 คน)");
+    await ON.db.ref(`drawrace/rooms/${code}/players/${ON.pid}`).set({ name: myName(), online: true, step: 0, q: 0, done: false });
+    enterRoom(code, false);
+  } catch (e) { loading(false); toast("❌ " + e.message, 4000); }
+}
+function enterRoom(code, host) {
+  ON.code = code; ON.host = host; ON.opp = {}; ON.raceStarted = false; ON.room = null;
+  const rr = ON.db.ref("drawrace/rooms/" + code);
+  rr.child(`players/${ON.pid}/online`).onDisconnect().set(false);
+  const onVal = (s) => onRoom(s.val()); rr.on("value", onVal); ON.offs.push(() => rr.off("value", onVal));
+  const ink = ON.db.ref("drawrace/ink/" + code);
+  const attached = new Set();
+  const onP = (ps) => {
+    const pid = ps.key; if (pid === ON.pid || attached.has(pid)) return; attached.add(pid);
+    const onS = (s) => { const o = (ON.opp[pid] = ON.opp[pid] || { strokes: [] }); o.strokes.push(unpackStroke(s.val())); drawOpp(pid); };
+    ps.ref.on("child_added", onS); ON.offs.push(() => ps.ref.off("child_added", onS));
+  };
+  ink.on("child_added", onP); ON.offs.push(() => ink.off("child_added", onP));
+  go("online"); renderLobby();
+}
+function packStroke(st) { return { s: st.s, e: st.e, w: st.w, p: st.pts.map((p) => `${Math.round(p[0])},${Math.round(p[1])},${Math.round(p[2] * 10)},${p[3]}`).join(";") }; }
+function unpackStroke(v) { return { s: v.s, e: v.e, w: v.w, pts: String(v.p || "").split(";").filter(Boolean).map((t) => { const a = t.split(",").map(Number); return [a[0], a[1], a[2] / 10, a[3]]; }) }; }
+function onRoom(r) {
+  if (!r) { if (ON.code) { toast("ห้องถูกปิดแล้ว"); const was = ON.code; leaveRoom(); if (was) go("online"); } return; }
+  ON.room = r;
+  if (r.state === "lobby" && $("#sc-online").classList.contains("show")) renderLobby();
+  if (r.state === "race" && !ON.raceStarted) startOnlineRace(r);
+  if (ON.raceStarted) renderOpps();
+  const ps = Object.entries(r.players || {}).filter(([, p]) => p.online !== false);
+  if (r.state === "race" && ON.host && ps.length && ps.every(([, p]) => p.done)) ON.db.ref(`drawrace/rooms/${ON.code}/state`).set("end");
+  if (r.state === "end" && ON.raceStarted && !ON.shownEnd) { ON.shownEnd = true; showOnlineResults(r); }
+}
+function renderLobby() {
+  const r = ON.room; if (!r) { $("#onBody").innerHTML = '<div class="muted">กำลังโหลด...</div>'; return; }
+  const ps = Object.entries(r.players || {});
+  $("#onBody").innerHTML = `<div class="two">
+    <div class="panel col" style="align-items:center"><div class="muted">รหัสห้อง — บอกเพื่อนให้ใส่รหัสนี้</div><div class="code">${ON.code}</div>
+      <img src="${r.lesson.thumb}" style="width:100%;max-width:420px;aspect-ratio:4/3;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff">
+      <b>${esc(r.lesson.name)}</b><span class="muted">${r.lesson.steps.length} ขั้น · เวลามาตรฐาน ${fmtT(r.lesson.par)}</span></div>
+    <div class="panel col"><h2 style="margin:0">ผู้เล่น (${ps.length}/4)</h2>
+      ${ps.map(([id, p]) => `<div class="pl">${id === r.host ? "👑" : "✏️"} ${esc(p.name)} ${id === ON.pid ? "(ฉัน)" : ""} ${p.online === false ? '<span class="muted">ออฟไลน์</span>' : "🟢"}</div>`).join("")}
+      ${ON.host ? `<button class="pri big" ${ps.length < 2 ? "disabled" : ""} onclick="hostStart()">🏁 เริ่มแข่ง!</button>${ps.length < 2 ? '<div class="muted">รอเพื่อนเข้าห้องอย่างน้อย 1 คน</div>' : ""}` : '<div class="muted">รอเจ้าของห้องกดเริ่ม...</div>'}
+      <button onclick="leaveRoom();renderOnlineHome()">ออกจากห้อง</button></div></div>`;
+}
+function hostStart() { ON.db.ref("drawrace/rooms/" + ON.code).update({ state: "race", startAt: serverNow() + 4000 }); }
+function startOnlineRace(r) {
+  ON.raceStarted = true; ON.shownEnd = false;
+  const L = { ...r.lesson, id: r.lesson.id, ref: null };
+  const me = ON.db.ref(`drawrace/rooms/${ON.code}/players/${ON.pid}`);
+  const inkRef = ON.db.ref(`drawrace/ink/${ON.code}/${ON.pid}`);
+  runRace({ L, name: myName(), online: true, startAtLocal: r.startAt - ON.offset,
+    onStroke: (st) => inkRef.push(packStroke(st)),
+    onStep: (step, q) => me.update({ step, q }),
+    onDone: async (res) => {
+      ON.myRes = res;
+      me.update({ done: true, time: res.time, q: res.q, score: res.total, speedPts: res.speedPts, qualityPts: res.qualityPts });
+      await saveWork({ lessonId: L.id, lessonName: L.name, mode: "online", strokes: res.strokes, q: res.q, time: res.time, score: res.total, player: res.name });
+      toast("เสร็จแล้ว! รอเพื่อน ๆ วาดให้เสร็จ...", 3000);
+    } });
+  $("#opps").classList.add("show"); renderOpps();
+}
+function renderOpps() {
+  const r = ON.room; if (!r || !D.race) return;
+  const n = r.lesson.steps.length;
+  for (const [pid, p] of Object.entries(r.players || {})) {
+    if (pid === ON.pid) continue;
+    let el = $("#opp-" + pid);
+    if (!el) { el = document.createElement("div"); el.className = "opp"; el.id = "opp-" + pid; el.innerHTML = `<div class="n"><span></span><span></span></div><div class="bar"><i></i></div><canvas width="400" height="300"></canvas>`; $("#opps").appendChild(el); drawOpp(pid); }
+    el.querySelector(".n span").textContent = (p.online === false ? "⚪ " : "") + p.name;
+    el.querySelector(".n span:last-child").textContent = p.done ? `✅ ${fmtT(p.time)}` : `ขั้น ${Math.min(n, (p.step || 0) + 1)}/${n}`;
+    el.querySelector(".bar i").style.width = ((p.done ? n : p.step || 0) / n) * 100 + "%";
+  }
+}
+function drawOpp(pid) { const el = $("#opp-" + pid); if (el && ON.opp[pid]) drawAll(el.querySelector("canvas"), ON.opp[pid].strokes, { bg: "#fff" }); }
+function showOnlineResults(r) {
+  stopTimer();
+  const list = Object.entries(r.players || {}).filter(([, p]) => p.done).map(([pid, p]) => ({
+    name: p.name + (pid === ON.pid ? " (ฉัน)" : ""), q: p.q || 0, time: p.time || 0, total: p.score || 0, speedPts: p.speedPts || 0, qualityPts: p.qualityPts || 0,
+    strokes: pid === ON.pid ? (ON.myRes ? ON.myRes.strokes : []) : (ON.opp[pid] ? ON.opp[pid].strokes : []) }));
+  const L = r.lesson;
+  const host = ON.host;
+  showResults("แข่งออนไลน์: " + L.name, list, "", host ? [["🔁 แข่งอีกรอบ (ห้องเดิม)", "rematch()"]] : []);
+}
+async function rematch() {
+  const code = ON.code; if (!code) return;
+  const upd = { state: "lobby", startAt: null };
+  for (const pid of Object.keys(ON.room.players || {})) Object.assign(upd, { [`players/${pid}/step`]: 0, [`players/${pid}/q`]: 0, [`players/${pid}/done`]: false });
+  await ON.db.ref("drawrace/ink/" + code).remove();
+  await ON.db.ref("drawrace/rooms/" + code).update(upd);
+  ON.raceStarted = false; ON.opp = {}; D.race = null; go("online"); renderLobby();
+}
+// ผู้เล่นที่ไม่ใช่เจ้าของห้อง: กลับมาหน้ารอเมื่อเจ้าของกดแข่งอีกรอบ
+setInterval(() => { if (ON.code && ON.raceStarted && ON.room && ON.room.state === "lobby") { ON.raceStarted = false; ON.opp = {}; D.race = null; $$(".opp").forEach((e) => e.remove()); go("online"); renderLobby(); } }, 700);
+function leaveRoom() {
+  if (!ON.code || !ON.db) { ON.code = null; return; }
+  const code = ON.code; ON.offs.forEach((f) => f()); ON.offs = [];
+  try { ON.db.ref(`drawrace/rooms/${code}/players/${ON.pid}/online`).onDisconnect().cancel(); } catch {}
+  if (ON.host) { ON.db.ref("drawrace/rooms/" + code).remove(); ON.db.ref("drawrace/ink/" + code).remove(); }
+  else ON.db.ref(`drawrace/rooms/${code}/players/${ON.pid}`).remove();
+  ON.code = null; ON.room = null; ON.raceStarted = false; ON.opp = {}; D.race = null; stopTimer();
+}
+
+// ======================= GALLERY =======================
+let VW = null;
+async function renderGallery() {
+  const ws = (await DB.all("works")).sort((a, b) => b.date - a.date);
+  const tag = { learn: "หัดวาด", race: "แข่ง", online: "ออนไลน์" };
+  $("#galGrid").innerHTML = ws.length ? ws.map((w) => `<div class="card" onclick="openWork('${w.id}')"><img src="${w.thumb}"><div class="t">${esc(w.lessonName)}</div>
+    <div class="s">${fmtDate(w.date)} · ${tag[w.mode] || ""}${w.score != null ? " · " + w.score + " คะแนน" : ""} · ${starStr(starsOf(w.q || 0))}</div></div>`).join("") : '<div class="muted">ยังไม่มีผลงาน ไปวาดกันเลย!</div>';
+}
+async function openWork(id) {
+  VW = await DB.get("works", id); go("viewer");
+  $("#vTitle").textContent = VW.lessonName;
+  $("#vInfo").textContent = `${fmtDate(VW.date)}${VW.player ? " · " + VW.player : ""} · คุณภาพ ${VW.q || 0}%${VW.time ? " · " + fmtT(VW.time) : ""}${VW.score != null ? " · " + VW.score + " คะแนน" : ""}`;
+  drawAll($("#vCanvas"), VW.strokes, { bg: "#fff" });
+}
+function viewerReplay() { replayInto($("#vCanvas"), VW.strokes, 2); }
+async function viewerSave() {
+  const c = document.createElement("canvas"); c.width = 2000; c.height = 1500; drawAll(c, VW.strokes, { bg: "#fff" });
+  const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+  const file = new File([blob], `วาดเก่ง-${VW.lessonName}.png`, { type: "image/png" });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch { return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+}
+async function viewerDelete() { if (!confirm("ลบผลงานนี้?")) return; await DB.del("works", VW.id); go("gallery"); }
+function viewerProgress() { progressOf(VW.lessonId); }
+async function progressOf(lessonId) {
+  const ws = (await DB.all("works")).filter((w) => w.lessonId === lessonId).sort((a, b) => a.date - b.date);
+  if (ws.length < 2) return toast("ต้องมีผลงานภาพนี้อย่างน้อย 2 ครั้งจึงจะเทียบได้");
+  const a = ws[0], b = ws[ws.length - 1];
+  modal(`<h3>📈 พัฒนาการ: ${esc(a.lessonName)}</h3><div class="two">
+    <div><b>ครั้งแรก</b><div class="muted">${fmtDate(a.date)} · ${a.q || 0}%</div><canvas id="pg1" width="500" height="375" style="width:100%;border:1px solid var(--line);border-radius:10px"></canvas></div>
+    <div><b>ล่าสุด (ครั้งที่ ${ws.length})</b><div class="muted">${fmtDate(b.date)} · ${b.q || 0}%</div><canvas id="pg2" width="500" height="375" style="width:100%;border:1px solid var(--line);border-radius:10px"></canvas></div></div>
+    <p>${(b.q || 0) > (a.q || 0) ? `เก่งขึ้น +${(b.q || 0) - (a.q || 0)}% 🎉` : "ฝึกต่ออีกนิด เดี๋ยวก็เก่งขึ้น 💪"}</p><button onclick="closeModal()">ปิด</button>`);
+  drawAll($("#pg1"), a.strokes, { bg: "#fff" }); drawAll($("#pg2"), b.strokes, { bg: "#fff" });
+}
+
+// ======================= boot =======================
+(async () => {
+  await DB.open(); await seedSamples(); go("home");
+  if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+  if (window.speechSynthesis) speechSynthesis.getVoices();
+})();
+window.addEventListener("beforeunload", () => { if (ON.code && ON.host) leaveRoom(); });
+</script>
+</body>
+</html>
