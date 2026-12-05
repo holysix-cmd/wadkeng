@@ -9,7 +9,7 @@ Find the main subject and split it into the parts an artist would draw, then ret
  "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
  "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
-Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 4-10 parts that cover the subject (e.g. head, body, arms, legs, cape, weapon), listed in the order an artist should draw them: biggest/central parts first, small accessories last. Boxes must be tight around each part.`;
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 5-10 parts in the order of a "how to draw" tutorial, e.g. for an animal/character: head shape, ears/hair, eyes, nose and mouth, body/torso, front legs/arms, back legs, tail/cape/accessories, small details (whiskers, fur lines, patterns). Facial features must be their own parts with their own small tight boxes. Each box must be tight around only that part.`;
 }
 
 
