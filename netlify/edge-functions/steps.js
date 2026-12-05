@@ -2,8 +2,8 @@
 // ตั้งค่า Environment variable ใน Netlify: GEMINI_API_KEY (และ GEMINI_MODEL ถ้าต้องการเปลี่ยนรุ่น)
 
 // ต้องตรงกับ buildPrompt ใน index.html
-function buildPrompt(hint) {
-  return `You are a professional drawing instructor teaching an intermediate-to-advanced Thai student. Analyze this reference for a step-by-step drawing lesson.${hint ? ` The subject is probably: ${hint}.` : ""}
+function buildPrompt(hint, style) {
+  return `You are a professional drawing instructor teaching an intermediate-to-advanced Thai student. Analyze this reference for a step-by-step drawing lesson.${hint ? ` The subject is probably: ${hint}.` : ""}${style === "cartoon" ? " This lesson is in CARTOON style (clean bold outlines, simplified shapes, no shading): keep the construction, but write the tips about cartoon technique - simple shapes, exaggeration, appeal, clean confident outlines." : ""}
 Find the main subject and split it into the parts an artist would draw, then return ONLY JSON:
 {"name":"short Thai name of the subject",
  "overall_tip":"1-2 Thai sentences: pose, weight distribution, proportions in heads, camera angle/perspective",
@@ -28,8 +28,12 @@ Rules: box_2d values are integers normalized 0-1000 relative to the image height
 }
 
 
-function lineArtPrompt(level) { // ต้องตรงกับ index.html
+function lineArtPrompt(level, style) { // ต้องตรงกับ index.html
   const lv = { easy: "Simplified: big forms and the most important interior lines only.", normal: "Outer contours plus the important interior lines (facial features, clothing folds, overlaps, major planes).", detail: "Full line work: contours, interior structure lines, folds and secondary details." }[level] || "";
+  if (style === "cartoon") return `Convert this image into clean CARTOON line art of the main subject, like a coloring-book page drawn by a professional cartoonist.
+Keep the subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
+Bold, smooth, solid BLACK outlines of even thickness; simplify small details into clear cartoon shapes; closed contours.
+No shading, no hatching, no gray, no color, no text, no border. Pure white background (remove the background scenery). ${lv}`;
   return `Convert this image into a professional grayscale graphite line drawing of the main subject, as an art instructor would draw it for an advanced drawing lesson.
 Keep the subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
 Use expressive LINE WEIGHT in shades of gray: dark, heavier lines for the outer silhouette, overlaps and contours on the shadow side; lighter, thinner lines for interior details and forms facing the light.
@@ -40,11 +44,12 @@ const IMAGINE_STYLE = { // ต้องตรงกับ index.html
   anime: "a clean anime / manga style pencil illustration with crisp contours and simple cel-like gray shading",
   chibi: "a cute chibi / super-deformed character pencil drawing (big head, small body) with simple gray shading",
   real: "a realistic graphite drawing with accurate anatomy and proportions and full tonal range",
+  cartoon: "a cute, simple cartoon illustration with bold clean black outlines and flat bright colors (no gradients)",
 };
 function imaginePrompt(text, style) {
   return `Create ${IMAGINE_STYLE[style] || IMAGINE_STYLE.study} of: ${text}.
 It will be used as the reference image for a step-by-step drawing lesson, so: one clear main subject, fully visible (nothing cropped), centered and filling about 80% of the frame, in a readable pose with clear silhouette.
-Grayscale graphite on pure white paper, plain white background with no scenery, no frame, no text, no signature, no color. Single strong light source from the top-left.`;
+${style === "cartoon" ? "Pure white background" : "Grayscale graphite on pure white paper, plain white background"} with no scenery, no frame, no text, no signature${style === "cartoon" ? "" : ", no color"}. Single strong light source from the top-left.`;
 }
 async function callImagine(key, text, style) {
   const env = Netlify.env.get("GEMINI_IMAGE_MODEL");
@@ -66,11 +71,11 @@ async function callImagine(key, text, style) {
   throw new Error(lastErr || "no image model available");
 }
 const IMAGE_MODELS = ["gemini-3.1-flash-image", "gemini-2.5-flash-image"];
-async function callLineArt(key, image, level) {
+async function callLineArt(key, image, level, style) {
   const env = Netlify.env.get("GEMINI_IMAGE_MODEL");
   const models = [...new Set([env, ...IMAGE_MODELS].filter(Boolean))];
   const body = {
-    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: lineArtPrompt(level) }] }],
+    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: lineArtPrompt(level, style) }] }],
     generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:3" } },
   };
   let lastErr = "";
@@ -119,11 +124,11 @@ async function callImageEdit(key, image, mime, prompt) {
 
 const DEFAULT_MODELS = ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"];
 
-async function callGemini(key, image, hint) {
+async function callGemini(key, image, hint, style) {
   const env = Netlify.env.get("GEMINI_MODEL");
   const models = [...new Set([env, ...DEFAULT_MODELS].filter(Boolean))];
   const body = {
-    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: buildPrompt(hint) }] }],
+    contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: image } }, { text: buildPrompt(hint, style) }] }],
     generationConfig: { responseMimeType: "application/json", temperature: 0.3 },
   };
   let lastErr = "";
@@ -164,10 +169,10 @@ export default async (req) => {
         }
         if (!input.image || input.image.length > 4_000_000) throw new Error("ภาพไม่ถูกต้องหรือใหญ่เกินไป");
         const out = input.mode === "lineart"
-          ? await callLineArt(key, input.image, String(input.level || "normal"))
+          ? await callLineArt(key, input.image, String(input.level || "normal"), String(input.style || "pencil"))
           : input.mode === "erase"
           ? await callImageEdit(key, input.image, input.mime, erasePrompt(String(input.label || "").slice(0, 80), String(input.where || "").slice(0, 120)))
-          : await callGemini(key, input.image, String(input.hint || "").slice(0, 60));
+          : await callGemini(key, input.image, String(input.hint || "").slice(0, 60), String(input.style || "pencil"));
         ctrl.enqueue(enc.encode(JSON.stringify({ ok: true, ...out })));
       } catch (e) {
         ctrl.enqueue(enc.encode(JSON.stringify({ ok: false, error: String(e.message || e) })));
