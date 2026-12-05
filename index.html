@@ -1131,24 +1131,49 @@ async function buildStages() {
   for (let j = 0; j < masks.length; j++) {
     const m = masks[j];
     if (j === 0) { stageEdges.push(m.slice()); continue; }
-    const prevD = dilate(masks[j - 1], 2), curD = dilate(m, 2); const e = new Uint8Array(m.length); let lost = 0, prevN = 0;
+    const prevD = dilate(masks[j - 1], 3), curD = dilate(m, 3); const e = new Uint8Array(m.length); let lost = 0, prevN = 0;
     for (let i = 0; i < m.length; i++) { if (m[i] && !prevD[i]) e[i] = 1; if (masks[j - 1][i]) { prevN++; if (!curD[i]) lost++; } }
-    if (prevN && lost / prevN > 0.3) bad++; // ภาพก่อนหน้าไม่ตรงกับภาพนี้ (AI วาดใหม่ทั้งภาพ)
+    if (prevN && lost / prevN > 0.4) bad++; // ภาพก่อนหน้าไม่ตรงกับภาพนี้ (AI วาดใหม่ทั้งภาพ)
     stageEdges.push(e);
   }
   if (bad > groups.length / 3) { toast("AI แยกขั้นได้ไม่ตรงพอ — ใช้วิธีแบ่งตามตำแหน่งแทน", 3500); return false; }
-  C.stage = { groups, chains: stageEdges.map((e) => traceEdgeMap(e)), urls: imgs.map((c) => c.toDataURL("image/jpeg", 0.7)) };
+  C.stage = { groups, masks: masks.map((m) => dilate(m, 3)) };
   return true;
 }
+function dedupeChains(ch0) {
+  const GW = 334, GH = 250, occ = new Uint8Array(GW * GH), cell = (x, y) => clamp(Math.round(y / 3), 0, GH - 1) * GW + clamp(Math.round(x / 3), 0, GW - 1);
+  const ch = [];
+  for (const c of ch0) {
+    const sp = []; for (let i = 1; i < c.pts.length; i++) { const [ax, ay] = c.pts[i - 1], [bx, by] = c.pts[i]; const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 3)); for (let k = 0; k < n; k++) sp.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]); }
+    if (!sp.length) sp.push(c.pts[0]);
+    c.sp = sp;
+    let hit = 0; for (const [x, y] of sp) { let o = 0; for (let dy = -1; dy <= 1 && !o; dy++) for (let dx = -1; dx <= 1 && !o; dx++) o = occ[cell(x + dx * 2, y + dy * 2)]; hit += o; }
+    if (hit / sp.length > 0.7) continue;
+    ch.push(c); for (const [x, y] of sp) occ[cell(x, y)] = 1;
+  }
+  return ch;
+}
 function buildStageSteps() {
-  const P = LVP[C.level]; const minLen = C.minLen ?? Math.max(6, Math.round(P.minLen * 0.35));
+  const P = LVP[C.level]; const minLen = C.minLen ?? Math.round(P.minLen * 0.5);
   const steps = []; const G = C.stage.groups;
   const big = G.filter((g) => (g.box.x1 - g.box.x0) * (g.box.y1 - g.box.y0) > W * H * 0.02);
   if (big.length) steps.push({ title: "โครงร่างรูปทรง", cons: true, text: `${C.ai?.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของแต่ละส่วนก่อน เส้นพวกนี้จะลบทีหลัง`,
     paths: big.map((g) => circ(Math.round((g.box.x0 + g.box.x1) / 2), Math.round((g.box.y0 + g.box.y1) / 2), Math.round(((g.box.x1 - g.box.x0) / 2) * 0.95), Math.round(((g.box.y1 - g.box.y0) / 2) * 0.95))) });
+  // ใช้เส้นจากลายเส้นสมบูรณ์เท่านั้น แล้วจัดเข้าขั้นแรกที่เส้นนั้นปรากฏในภาพที่ AI ลบทีละส่วน
+  const ch = dedupeChains(getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len));
+  const buckets = G.map(() => []), M = C.stage.masks;
+  for (const c of ch) {
+    let k = G.length - 1;
+    for (let j = 0; j < M.length; j++) {
+      let n = 0, hit = 0; const stp = Math.max(1, Math.floor(c.sp.length / 30));
+      for (let i = 0; i < c.sp.length; i += stp) { n++; const x = clamp(Math.round(c.sp[i][0] / 2), 0, EW - 1), y = clamp(Math.round(c.sp[i][1] / 2), 0, EH - 1); if (M[j][y * EW + x]) hit++; }
+      if (hit / Math.max(1, n) >= 0.6) { k = j; break; }
+    }
+    buckets[k].push(c);
+  }
   G.forEach((g, j) => {
-    const ch = C.stage.chains[j].filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
-    if (ch.length) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน", paths: ch.map((c) => chainPath(c.pts)) });
+    const b = buckets[j].sort((a, c) => c.len - a.len);
+    if (b.length) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน", paths: b.map((c) => chainPath(c.pts)) });
   });
   return steps;
 }
@@ -1217,7 +1242,7 @@ function buildSteps() {
 function recompute() {
   try {
     C.steps = buildSteps();
-    const P = LVP[C.level]; const ml = C.minLen ?? (C.stage ? Math.max(6, Math.round(P.minLen * 0.35)) : C.line ? Math.round(P.minLen * 0.5) : P.minLen);
+    const P = LVP[C.level]; const ml = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
     $("#minLen").value = ml; $("#minLenV").textContent = ml;
     $("#cutBg").disabled = !C.mask || !!C.line;
     $("#genInfo").textContent = (C.stage ? "🧩 AI แยกขั้นด้วยการลบทีละส่วน · " : "") + (C.line ? "✏️ ลายเส้นสะอาดจาก AI · " : "เส้นจากภาพจริง · ") + (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
