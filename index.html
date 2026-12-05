@@ -75,6 +75,8 @@ h2{margin:6px 0 12px;font-size:20px}
 .panel{background:#fff;border-radius:18px;padding:16px;box-shadow:0 3px 0 var(--line)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
 @media (orientation:portrait){
+ #wSide{width:auto!important;border-right:0!important;border-top:2px solid var(--line);max-height:34vh;flex-direction:row!important;flex-wrap:wrap}
+ #wSide img{width:130px!important}
  .dmain{flex-direction:column-reverse}
  #side{width:auto;border-right:0;border-top:2px solid var(--line);max-height:34vh;flex-direction:row;flex-wrap:wrap}
  #side .ex{width:130px}
@@ -158,6 +160,7 @@ input[type=range]{padding:0;border:0}
           <button onclick="regen(-1)">➖ ง่ายขึ้น</button>
           <button onclick="regen(1)">➕ ละเอียดขึ้น</button>
           <button onclick="generate()">🔄 ให้ AI วาดลายเส้นใหม่</button>
+          <button class="blu" onclick="WT.back=()=>go2create();openWatch({name:$('#cName').value||C.name,steps:C.steps,ref:C.ref},null)">🎬 ดูตัวอย่างการวาด</button>
           <div class="sp"></div>
           <button class="grn big" onclick="saveLesson()">💾 บันทึกบทเรียน</button>
         </div>
@@ -175,6 +178,7 @@ input[type=range]{padding:0;border:0}
     <span id="timer" class="hidden">0:00</span>
     <div class="sp"></div>
     <div class="tools">
+      <button id="tWatch" onclick="drawWatch()">🎬 ดูทั้งภาพ</button>
       <button id="tDemo" onclick="D.board.demo()">▶ สาธิต</button>
       <button id="tSay" onclick="sayStep()">🔊</button>
       <button id="tGhost" class="hidden" onclick="toggleGhost()">👻 เงา</button>
@@ -196,6 +200,31 @@ input[type=range]{padding:0;border:0}
     </aside>
     <div id="boardHost"></div>
     <aside id="opps"></aside>
+  </div>
+</section>
+
+
+<!-- ============ WATCH (วาดให้ดู) ============ -->
+<section id="sc-watch" class="screen">
+  <div class="top"><button onclick="watchExit()">← กลับ</button><h1 id="wTitle"></h1><span id="wStep" class="muted"></span><div class="sp"></div>
+    <button id="wPlay" onclick="watchToggle()">⏸ หยุด</button>
+    <button id="wSpeed" onclick="watchSpeed()">ความเร็ว 1x</button>
+    <button onclick="watchSkip(-1)">⏮</button><button onclick="watchSkip(1)">⏭</button>
+    <button onclick="watchStart(0)">🔁</button>
+    <button id="wVoice" onclick="watchVoice()">🔊</button>
+  </div>
+  <div class="dmain">
+    <aside id="wSide" style="width:270px;flex:0 0 auto;background:#fff;border-right:2px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:10px;overflow:auto">
+      <img id="wEx" style="width:100%;aspect-ratio:4/3;object-fit:contain;border:1px solid var(--line);border-radius:12px;background:#fff">
+      <div class="dots" id="wDots"></div>
+      <p id="wStepTitle" style="font-size:20px;font-weight:700;margin:0"></p>
+      <p id="wStepText" style="font-size:17px;line-height:1.45;margin:0;color:#444"></p>
+      <div class="sp"></div>
+      <button class="pri big" id="wGo" onclick="watchGoDraw()">✏️ เริ่มวาดตาม</button>
+    </aside>
+    <div style="flex:1;min-width:0;display:flex;align-items:center;justify-content:center;padding:10px">
+      <svg id="wSvg" viewBox="0 0 1000 750" style="background:#fff;border-radius:6px;box-shadow:0 4px 18px #0002;max-width:100%;max-height:100%;width:100%;height:100%"></svg>
+    </div>
   </div>
 </section>
 
@@ -644,6 +673,7 @@ async function lessonMenu(id) {
   const L = await DB.get("lessons", id);
   modal(`<h3>${esc(L.name)}</h3>
   <div class="col">
+    <button class="grn big" onclick="closeModal();watchLesson('${id}')">🎬 ดูวาดให้ดูตั้งแต่ต้นจนจบ</button>
     <button class="pri big" onclick="closeModal();startLearn('${id}','full')">✏️ หัดวาด · ระดับ 1 (มีเส้นนำครบ)</button>
     <button class="big" onclick="closeModal();startLearn('${id}','frame')">✏️ ระดับ 2 (เส้นนำเฉพาะโครง)</button>
     <button class="big" onclick="closeModal();startLearn('${id}','free')">✏️ ระดับ 3 (วาดเองทั้งภาพ)</button>
@@ -1070,7 +1100,7 @@ function openDrawScreen(L, kind, mode) {
   $("#dTitle").textContent = L.name; $("#dEx").src = L.ref || L.thumb;
   const race = kind === "race";
   $("#timer").classList.toggle("hidden", !race);
-  for (const id of ["#tDemo", "#tSay"]) $(id).classList.toggle("hidden", race);
+  for (const id of ["#tDemo", "#tSay", "#tWatch"]) $(id).classList.toggle("hidden", race);
   $("#tGhost").classList.add("hidden"); $("#opps").classList.remove("show"); $("#opps").innerHTML = "";
   D.board.eraser = false; $("#tEraser").classList.remove("on");
   setStep(0);
@@ -1127,6 +1157,85 @@ async function saveWork(o) {
   await DB.put("works", w); return w;
 }
 
+
+// ======================= WATCH: วาดให้ดูตั้งแต่ต้นจนจบ =======================
+const WT = { L: null, step: 0, speed: 1, paused: false, run: 0, voice: true, lessonId: null };
+function openWatch(L, lessonId) {
+  WT.L = L; WT.lessonId = lessonId || null; WT.paused = false; WT.voice = true;
+  go("watch"); $("#wTitle").textContent = "🎬 " + (L.name || "ดูวิธีวาด"); $("#wEx").src = L.ref || L.thumb || "";
+  $("#wGo").classList.toggle("hidden", !lessonId); $("#wVoice").classList.toggle("on", WT.voice);
+  watchStart(0);
+}
+async function watchLesson(id) { const L = await DB.get("lessons", id); openWatch(L, id); }
+function watchExit() { WT.run++; try { speechSynthesis.cancel(); } catch {} if (WT.back) { const f = WT.back; WT.back = null; f(); } else go("home"); }
+function watchGoDraw() { WT.run++; startLearn(WT.lessonId, "full"); }
+function watchToggle() { WT.paused = !WT.paused; $("#wPlay").textContent = WT.paused ? "▶ เล่นต่อ" : "⏸ หยุด"; if (WT.paused) try { speechSynthesis.pause(); } catch {} else try { speechSynthesis.resume(); } catch {} }
+function watchSpeed() { const o = [1, 2, 4, 0.5]; WT.speed = o[(o.indexOf(WT.speed) + 1) % o.length]; $("#wSpeed").textContent = "ความเร็ว " + WT.speed + "x"; }
+function watchVoice() { WT.voice = !WT.voice; $("#wVoice").classList.toggle("on", WT.voice); if (!WT.voice) try { speechSynthesis.cancel(); } catch {} }
+function watchSkip(d) { watchStart(clamp(WT.step + d, 0, WT.L.steps.length - 1)); }
+const isConstruction = (s, i) => i === 0 && /โครง/.test(s.title);
+function watchDrawStatic(upto) {
+  const L = WT.L; let h = "";
+  if (L.ref && SET.showRef) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.15"/>`;
+  for (let i = 0; i < upto; i++) for (const d of L.steps[i].paths) h += isConstruction(L.steps[i], i)
+    ? `<path d="${esc(d)}" fill="none" stroke="#b9c0cc" stroke-width="3" stroke-dasharray="10 8" stroke-linecap="round"/>`
+    : `<path d="${esc(d)}" fill="none" stroke="#2b2b3a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>`;
+  $("#wSvg").innerHTML = h + `<g id="wAnim"></g>`;
+}
+async function watchWait(ms, run) {
+  let t = 0;
+  while (t < ms) { if (WT.run !== run) return false; await sleep(40); if (!WT.paused) t += 40 * WT.speed; }
+  return WT.run === run;
+}
+async function watchStart(from) {
+  const run = ++WT.run; const L = WT.L; WT.paused = false; $("#wPlay").textContent = "⏸ หยุด";
+  try { speechSynthesis.cancel(); } catch {}
+  const NS = "http://www.w3.org/2000/svg";
+  for (let i = from; i < L.steps.length; i++) {
+    WT.step = i; const s = L.steps[i];
+    watchDrawStatic(i);
+    $("#wStep").textContent = `ขั้น ${i + 1}/${L.steps.length}`;
+    $("#wStepTitle").textContent = `${i + 1}. ${s.title}`; $("#wStepText").textContent = s.text;
+    $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="${k === i ? "cur" : k < i ? "ok" : ""}">${k + 1}</span>`).join("");
+    if (WT.voice) say(s.title + " " + s.text);
+    if (!(await watchWait(700, run))) return;
+    const g = $("#wAnim"); const cons = isConstruction(s, i);
+    const lens = s.paths.map(pathLen); const tot = lens.reduce((a, b) => a + b, 0) || 1;
+    const budget = clamp(1500 + s.paths.length * 350, 2500, 10000);
+    for (let k = 0; k < s.paths.length; k++) {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", s.paths[k]); p.setAttribute("fill", "none"); p.setAttribute("stroke-linecap", "round"); p.setAttribute("stroke-linejoin", "round");
+      p.setAttribute("stroke", cons ? "#9aa6b8" : "#3d7bff"); p.setAttribute("stroke-width", cons ? "4" : "6");
+      g.appendChild(p);
+      const len = lens[k] || 1; p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
+      const pen = document.createElementNS(NS, "circle"); pen.setAttribute("r", "10"); pen.setAttribute("fill", "#ff7a3d"); g.appendChild(pen);
+      const dur = Math.max(s.paths.length > 20 ? 70 : 300, (len / tot) * budget);
+      let t = 0;
+      while (t < dur) {
+        if (WT.run !== run) return;
+        await new Promise((r) => requestAnimationFrame(r));
+        if (WT.paused) continue;
+        t += 16.7 * WT.speed; const q = Math.min(1, t / dur);
+        p.style.strokeDashoffset = len * (1 - q);
+        const pt = p.getPointAtLength(len * q); pen.setAttribute("cx", pt.x); pen.setAttribute("cy", pt.y);
+      }
+      pen.remove();
+    }
+    if (!(await watchWait(900, run))) return;
+  }
+  watchDrawStatic(L.steps.length);
+  $("#wStep").textContent = "เสร็จแล้ว 🎉"; $("#wStepTitle").textContent = "วาดเสร็จแล้ว! 🎉";
+  $("#wStepText").textContent = WT.lessonId ? "กด ✏️ เริ่มวาดตาม เพื่อลองวาดเองทีละขั้น" : "ถ้าชอบลำดับนี้ กดกลับแล้วบันทึกบทเรียนได้เลย";
+  $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="ok">${k + 1}</span>`).join("");
+  if (WT.voice) say("วาดเสร็จแล้ว");
+}
+
+function go2create() { $$(".screen").forEach((x) => x.classList.remove("show")); $("#sc-create").classList.add("show"); }
+function drawWatch() {
+  const keep = { L: D.L, mode: D.mode, strokes: D.board.strokes.slice(), step: D.step, scores: D.scores.slice() };
+  WT.back = () => { openDrawScreen(keep.L, "learn", keep.mode); D.board.strokes = keep.strokes; D.scores = keep.scores; setStep(keep.step); D.board.redraw(); };
+  openWatch(D.L, null);
+}
 // ======================= RACE =======================
 const R = { lesson: null };
 let timerH = null;
