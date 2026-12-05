@@ -184,6 +184,7 @@ input[type=range]{padding:0;border:0}
       <button id="tDemo" onclick="D.board.demo()">▶ สาธิต</button>
       <button id="tSay" onclick="sayStep()">🔊</button>
       <button id="tGhost" class="hidden" onclick="toggleGhost()">👻 เงา</button>
+      <button id="tShade" onclick="toggleShade()">🖌 แรเงา</button>
       <button id="tEraser" onclick="toggleEraser()">🧽</button>
       <button onclick="D.board.undo()">↶</button>
       <button id="tClear" onclick="D.board.clearStep()">🗑</button>
@@ -408,7 +409,7 @@ function lessonPar(L) {
   const len = L.steps.reduce((a, s) => a + s.paths.reduce((b, d) => b + pathLen(d), 0), 0);
   return Math.round((len / 320 + 2.5 * L.steps.length) * 1000); // ms
 }
-function widthOf(st, p) { return st.e ? 30 : (st.w || SET.brush) * (0.35 + 1.3 * p); }
+function widthOf(st, p) { return st.e ? 30 : st.sh ? 26 * (0.55 + 0.8 * p) : (st.w || SET.brush) * (0.35 + 1.3 * p); }
 function drawStrokeTo(c, st, k, o = {}) {
   const p = st.pts; if (!p || !p.length) return;
   c.save(); c.setTransform(k, 0, 0, k, o.ox || 0, o.oy || 0);
@@ -420,7 +421,8 @@ function drawStrokeTo(c, st, k, o = {}) {
     c.lineWidth = st.e ? 30 : o.width; c.beginPath(); c.moveTo(p[0][0], p[0][1]);
     for (let i = 1; i < p.length; i++) c.lineTo(p[i][0], p[i][1]); c.stroke();
   } else {
-    for (let i = 1; i < p.length; i++) { c.lineWidth = widthOf(st, p[i][2]); c.beginPath(); c.moveTo(p[i - 1][0], p[i - 1][1]); c.lineTo(p[i][0], p[i][1]); c.stroke(); }
+    if (st.sh) c.strokeStyle = "#3a3a44";
+    for (let i = 1; i < p.length; i++) { if (st.sh) c.globalAlpha = 0.1 + 0.32 * p[i][2]; c.lineWidth = widthOf(st, p[i][2]); c.beginPath(); c.moveTo(p[i - 1][0], p[i - 1][1]); c.lineTo(p[i][0], p[i][1]); c.stroke(); }
   }
   c.restore();
 }
@@ -442,7 +444,24 @@ function maskPaths(paths, lw) {
   return alphaMask(c);
 }
 function maskStrokes(strokes, lw) { const c = mctx(); for (const st of strokes) drawStrokeTo(c, st, MK, { width: lw }); return alphaMask(c); }
+// ----- พื้นที่ค่าน้ำหนัก (value) เก็บเป็น RLE ขนาด 250x188 -----
+function rleEnc(m) { const o = []; let cur = 0, n = 0; for (let i = 0; i < m.length; i++) { const v = m[i] ? 1 : 0; if (v === cur) n++; else { o.push(n); cur = v; n = 1; } } o.push(n); return o.join(","); }
+function rleDec(str) { const m = new Uint8Array(MW * MH); let i = 0, v = 0; for (const n of String(str).split(",").map(Number)) { if (v) m.fill(1, i, i + n); i += n; v ^= 1; } return m; }
+const REGC = new Map();
+function regionCanvas(str, color) { const key = str.length + ":" + str.slice(0, 40) + color; let c = REGC.get(key); if (c) return c; const m = rleDec(str); c = document.createElement("canvas"); c.width = MW; c.height = MH; const x = c.getContext("2d"); const id = x.createImageData(MW, MH); const [r, g, b] = color; for (let i = 0; i < m.length; i++) if (m[i]) { id.data[i * 4] = r; id.data[i * 4 + 1] = g; id.data[i * 4 + 2] = b; id.data[i * 4 + 3] = 255; } x.putImageData(id, 0, 0); REGC.set(key, c); return c; }
+const TONE = { dark: [70, 70, 82], mid: [150, 150, 160] };
+function fillRegion(c, w, h, step, alpha) { if (!step.region) return; c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = alpha; c.imageSmoothingEnabled = true; c.drawImage(regionCanvas(step.region, TONE[step.tone] || TONE.mid), 0, 0, w, h); c.restore(); }
+function valueQuality(L, idx, strokes) {
+  const st = L.steps[idx], R = rleDec(st.region);
+  const mine = strokes.filter((s) => s.s === idx && !s.e); if (!mine.length) return 0;
+  const U = maskStrokes(mine, 22); let r = 0, rc = 0, u = 0, us = 0;
+  const RD = new Uint8Array(R.length); for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (R[y * MW + x]) for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < MW && yy < MH) RD[yy * MW + xx] = 1; }
+  for (let i = 0; i < R.length; i++) { if (R[i]) { r++; if (U[i]) rc++; } if (U[i]) { u++; if (!RD[i]) us++; } }
+  if (!r || !u) return 0;
+  return Math.round(100 * (0.7 * Math.min(1, rc / r / 0.8) + 0.3 * (1 - us / u)));
+}
 function stepQuality(L, idx, strokes) {
+  if (L.steps[idx].type === "value") return valueQuality(L, idx, strokes);
   const mine = strokes.filter((s) => s.s === idx);
   const cur = L.steps[idx].paths;
   const allowed = L.steps.slice(0, idx + 1).flatMap((s) => s.paths);
@@ -484,7 +503,7 @@ function samplePath(d) {
 function strokeD(c, k, paths, st) {
   c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = "round"; c.lineJoin = "round";
   c.strokeStyle = st.color; c.lineWidth = st.width; c.globalAlpha = st.alpha ?? 1; c.setLineDash(st.dash || []);
-  for (const d of paths) c.stroke(p2d(d)); c.restore();
+  paths.forEach((d, i) => { if (st.wt && st.wt[i] != null) c.lineWidth = st.width * (0.45 + 1.0 * st.wt[i]); c.stroke(p2d(d)); }); c.restore();
 }
 function strokePartial(c, k, pts, upto, st) { // วาดเส้นบางส่วน (ตามจุดที่สุ่มไว้)
   if (upto < 1) return; c.save(); c.setTransform(k, 0, 0, k, 0, 0); c.lineCap = "round"; c.lineJoin = "round";
@@ -549,6 +568,7 @@ class Board {
     if (!this.L || !this.k) return;
     const c = this.gd.getContext("2d"), k = this.k; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, this.gd.width, this.gd.height);
     const vis = this.visibleSteps(), op = this.guideOp;
+    for (const i of vis) { const stp = this.L.steps[i]; if (stp.type === "value") fillRegion(c, this.gd.width, this.gd.height, stp, i === this.step ? 0.28 * op + 0.1 : 0.12); }
     for (const i of vis) {
       const paths = this.L.steps[i].paths;
       if (i === this.step) strokeD(c, k, paths, { color: isCons(this.L, i) ? consCol(this.L.steps[i]) : TUT.newC, width: 4, dash: [12, 9], alpha: op });
@@ -607,7 +627,7 @@ class Board {
     try { this.paper.setPointerCapture(e.pointerId); } catch {}
     this.demoStop = true;
     this.pid = e.pointerId;
-    this.cur = { s: this.step, e: this.eraser ? 1 : 0, w: SET.brush, pts: [] };
+    this.cur = { s: this.step, e: this.eraser ? 1 : 0, w: SET.brush, pts: [], ...(this.shade && !this.eraser ? { sh: 1 } : {}) };
     this.addPt(e);
   }
   move(e) {
@@ -947,13 +967,17 @@ function traceEdgeMap(edge) {
   }
   return out;
 }
+function minPoolGray(src) { // ย่อภาพ 2 เท่าแบบเก็บค่าที่มืดที่สุด (เส้นบางไม่จางหาย)
+  const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#fff"; x.fillRect(0, 0, W, H); if (src) x.drawImage(src, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, g = new Uint8Array(EW * EH);
+  for (let y = 0; y < EH; y++) for (let xx = 0; xx < EW; xx++) { let m = 255; for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const i = ((y * 2 + dy) * W + xx * 2 + dx) * 4; const v = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; if (v < m) m = v; } g[y * EW + xx] = m; }
+  return g;
+}
 // ลายเส้นสะอาดจาก AI → จุดเส้น
 function lineArtEdges() {
-  const w = EW, h = EH, N = w * h;
-  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const cx = cv.getContext("2d", { willReadFrequently: true });
-  cx.fillStyle = "#fff"; cx.fillRect(0, 0, w, h); cx.drawImage(C.line, 0, 0, w, h);
-  const d = cx.getImageData(0, 0, w, h).data; const edge = new Uint8Array(N);
-  for (let i = 0; i < N; i++) { const v = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; if (v < 150) edge[i] = 1; }
+  const w = EW, h = EH, N = w * h, g = minPoolGray(C.line), edge = new Uint8Array(N), thr = C.line === C.cv ? 150 : 200;
+  for (let i = 0; i < N; i++) if (g[i] < thr) edge[i] = 1;
   for (let x = 0; x < w; x++) { edge[x] = edge[(h - 1) * w + x] = 0; } for (let y = 0; y < h; y++) { edge[y * w] = edge[y * w + w - 1] = 0; }
   return edge;
 }
@@ -966,12 +990,13 @@ function chainPath(pts) {
 }
 // ----- AI: หาตำแหน่งส่วนต่าง ๆ -----
 function buildPrompt(hint) { // ต้องตรงกับ netlify/edge-functions/steps.js
-  return `You help an 11-year-old Thai child learn to draw the picture in this image.${hint ? ` The subject is probably: ${hint}.` : ""}
+  return `You are a professional drawing instructor teaching an intermediate-to-advanced Thai student. Analyze this reference for a step-by-step drawing lesson.${hint ? ` The subject is probably: ${hint}.` : ""}
 Find the main subject and split it into the parts an artist would draw, then return ONLY JSON:
 {"name":"short Thai name of the subject",
- "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
+ "overall_tip":"1-2 Thai sentences: pose, weight distribution, proportions in heads, camera angle/perspective",
+ "light":{"direction":"top-left|top|top-right|left|right|front|back|bottom","tip":"1-2 Thai sentences: where the light comes from, where the core shadows and cast shadows fall"},
  "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
- "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}],
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1-2 concise Thai sentences of real technique for this part: underlying shape, angles/tilt, proportion relative to the head, overlaps, line weight, foreshortening"}],
  "construction":{
    "gesture":[[x,y],[x,y],[x,y],[x,y]],
    "head":{"cx":0,"cy":0,"rx":0,"ry":0,"angle":0,"face":"front|left|right|up|down"},
@@ -986,7 +1011,7 @@ Rules: box_2d values are integers normalized 0-1000 relative to the image height
 - bones: stick-figure polylines placed exactly on the subject: neck+spine down to the pelvis, a shoulder line, a hip line, each arm (shoulder-elbow-wrist), each leg (hip-knee-ankle); for animals: spine, each leg, tail. Hidden limbs may be skipped.
 - joints: points at shoulders, elbows, wrists, hips, knees, ankles.
 - shapes: 4-12 simple volumes as rotated ellipses that fill the body masses (chest/ribcage, pelvis/belly, upper arms, forearms, thighs, shins, hands, feet; for chibi a small body under a big head).
-- tips: one short friendly Thai sentence for each of the three construction steps.`;
+- tips: one concise Thai sentence of real technique for each of the three construction steps.`;
 }
 async function aiAnalyze(hint) {
   try {
@@ -1009,11 +1034,11 @@ async function aiAnalyze(hint) {
   }
 }
 function lineArtPrompt(level) { // ต้องตรงกับ netlify/edge-functions/steps.js
-  const lv = { easy: "Very simplified: only the big outer outlines and the few most important inner lines.", normal: "Clear outlines plus the main inner lines (face, belt, armor plates), no tiny textures.", detail: "Outlines plus the important inner details, but still clean and easy to trace." }[level] || "";
-  return `Redraw this picture as clean black line art for a children's tracing lesson (like a coloring-book page).
-Keep the main subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
-Pure white background (remove the background scenery). Smooth, continuous, closed black outlines of uniform medium thickness.
-No color, no gray, no shading, no hatching, no texture, no text, no border. ${lv}`;
+  const lv = { easy: "Simplified: big forms and the most important interior lines only.", normal: "Outer contours plus the important interior lines (facial features, clothing folds, overlaps, major planes).", detail: "Full line work: contours, interior structure lines, folds and secondary details." }[level] || "";
+  return `Convert this image into a professional grayscale graphite line drawing of the main subject, as an art instructor would draw it for an advanced drawing lesson.
+Keep the subject in EXACTLY the same pose, position, size and proportions in the frame - do not move, crop, zoom or re-compose anything.
+Use expressive LINE WEIGHT in shades of gray: dark, heavier lines for the outer silhouette, overlaps and contours on the shadow side; lighter, thinner lines for interior details and forms facing the light.
+Line work only: no hatching, no tonal fills, no color, no text, no border. Pure white background (remove the background scenery). ${lv}`;
 }
 async function aiLineArt(level) {
   let j;
@@ -1113,10 +1138,8 @@ async function aiErase(canvas, label, where) {
   return imgToCanvas(j.image, j.mime);
 }
 function darkMask(canvas) {
-  const c = document.createElement("canvas"); c.width = EW; c.height = EH; const x = c.getContext("2d", { willReadFrequently: true });
-  x.fillStyle = "#fff"; x.fillRect(0, 0, EW, EH); x.drawImage(canvas, 0, 0, EW, EH);
-  const d = x.getImageData(0, 0, EW, EH).data, m = new Uint8Array(EW * EH);
-  for (let i = 0; i < m.length; i++) if (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2] < 150) m[i] = 1;
+  const g = minPoolGray(canvas), m = new Uint8Array(EW * EH), thr = C.line === C.cv ? 150 : 200;
+  for (let i = 0; i < m.length; i++) if (g[i] < thr) m[i] = 1;
   for (let x2 = 0; x2 < EW; x2++) m[x2] = m[(EH - 1) * EW + x2] = 0; for (let y = 0; y < EH; y++) m[y * EW] = m[y * EW + EW - 1] = 0;
   return m;
 }
@@ -1173,7 +1196,7 @@ function consStepsFromAI() {
   const pts = (a) => (Array.isArray(a) ? a.filter((p) => Array.isArray(p) && p.length >= 2).map((p) => [NX(p[0]), NY(p[1])]) : []);
   const tips = K.tips || {}; const out = [];
   const g = pts(K.gesture);
-  if (g.length >= 2) out.push({ title: "เส้นแกนท่าทาง", cons: true, kind: "gesture", text: tips.gesture || "ลากเส้นโค้งยาว ๆ เส้นเดียวจากหัวลงไปถึงเท้า เป็นแกนของท่าทาง เส้นนี้ทำให้ภาพดูมีชีวิต ไม่แข็งทื่อ", paths: [chainPath(g)] });
+  if (g.length >= 2) out.push({ title: "เส้นแกนท่าทาง", cons: true, kind: "gesture", text: tips.gesture || "เริ่มจาก line of action: เส้นโค้งเส้นเดียวจากหัวผ่านแนวกระดูกสันหลังไปยังขาที่รับน้ำหนัก ลากเร็วด้วยแขนทั้งแขน เพื่อจับจังหวะท่าทางก่อนสัดส่วน", paths: [chainPath(g)] });
   // แบ่งสัดส่วนเป็น "หัว" (จากคลิปสอนอนาโตมี่: ใช้ความสูงหัวเป็นหน่วยวัด)
   const hd = K.head, sb = toBox(C.ai?.subject?.box_2d);
   if (hd && +hd.ry > 2 && sb) {
@@ -1197,9 +1220,9 @@ function consStepsFromAI() {
   }
   for (const b of Array.isArray(K.bones) ? K.bones : []) { const p = pts(b); if (p.length >= 2) sk.push(chainPath(p)); }
   for (const j of pts(K.joints)) sk.push(ellPath(j[0], j[1], 7, 7, 0));
-  if (sk.length >= 2) out.push({ title: "โครงไม้ขีด", cons: true, kind: "skel", text: tips.skeleton || "วาดวงรีที่หัวพร้อมเส้นกลางหน้าและเส้นแนวตา แล้วลากเส้นลำตัว เส้นไหล่ เส้นสะโพก และแขนขาเป็นเส้นตรง ใส่จุดกลม ๆ ที่ข้อต่อ", paths: sk });
+  if (sk.length >= 2) out.push({ title: "โครงไม้ขีด", cons: true, kind: "skel", text: tips.skeleton || "วางหัวพร้อม center line และ eye line ตามทิศใบหน้า แล้ววางเส้นไหล่กับเส้นสะโพก สังเกตมุมเอียงสวนทางกัน (contrapposto) ต่อด้วยแขนขาเป็นเส้นตรงและจุดข้อต่อ", paths: sk });
   const sh = (Array.isArray(K.shapes) ? K.shapes : []).filter((e) => +e.rx > 2 && +e.ry > 2).map((e) => ellPath(NX(e.cx), NY(e.cy), +e.rx, +e.ry * 0.75, e.angle));
-  if (sh.length) out.push({ title: "ใส่รูปทรงพื้นฐาน", cons: true, kind: "shapes", text: tips.shapes || "ใส่รูปทรงง่าย ๆ ทับโครง: วงรีเป็นอกและสะโพก ทรงกระบอกเป็นแขนขา วงกลมเป็นมือ ช่วยให้ร่างกายดูมีน้ำหนัก", paths: sh });
+  if (sh.length) out.push({ title: "ใส่รูปทรงพื้นฐาน", cons: true, kind: "shapes", text: tips.shapes || "สร้างปริมาตรด้วยรูปทรงพื้นฐาน: ทรงไข่สำหรับซี่โครง กล่องสำหรับสะโพก ทรงกระบอกสำหรับแขนขา คิดเป็น 3 มิติและระวังการหดสั้น (foreshortening)", paths: sh });
   return out.length >= 2 ? out : null;
 }
 function consStepsFromBoxes(boxes) {
@@ -1209,14 +1232,62 @@ function consStepsFromBoxes(boxes) {
     paths: big.map((b) => circ(Math.round((b.x0 + b.x1) / 2), Math.round((b.y0 + b.y1) / 2), Math.round(((b.x1 - b.x0) / 2) * 0.95), Math.round(((b.y1 - b.y0) / 2) * 0.95))) }];
 }
 function consSteps(boxes) { return consStepsFromAI() || consStepsFromBoxes(boxes); }
+// ----- น้ำหนักเส้น (line weight) จากความเข้มของลายเส้น -----
+function lineGray() {
+  if (C.lineGray && C.lineGray.src === C.line) return C.lineGray.g;
+  const g = minPoolGray(C.line); C.lineGray = { src: C.line, g }; return g;
+}
+function chainW(c) {
+  if (!C.line) return 0.6; const g = lineGray(); let s = 0, n = 0;
+  for (let i = 0; i < c.pts.length; i++) { const x = clamp(Math.round(c.pts[i][0] / 2), 1, EW - 2), y = clamp(Math.round(c.pts[i][1] / 2), 1, EH - 2); let m = 255; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) m = Math.min(m, g[(y + dy) * EW + x + dx]); s += m; n++; }
+  const avg = n ? s / n : 128; return Math.round(clamp((215 - avg) / 165, 0, 1) * 100) / 100;
+}
+// ----- ภาพสเก็ตช์ดินสอเกรย์สเกล (ใช้เมื่อไม่มีลายเส้นจาก AI) -----
+function pencilSketch(cv) {
+  const w = W, h = H, x = cv.getContext("2d", { willReadFrequently: true }), d = x.getImageData(0, 0, w, h).data, N = w * h;
+  const g = new Float32Array(N), inv = new Float32Array(N);
+  for (let i = 0; i < N; i++) { g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; inv[i] = 255 - g[i]; }
+  const b = gaussBlur(inv, w, h, 6); const o = document.createElement("canvas"); o.width = w; o.height = h; const ox = o.getContext("2d"); const id = ox.createImageData(w, h);
+  for (let i = 0; i < N; i++) { const v = Math.min(255, (g[i] * 255) / Math.max(1, 255 - b[i])); const vv = 255 * Math.pow(v / 255, 1.6); id.data[i * 4] = id.data[i * 4 + 1] = id.data[i * 4 + 2] = vv; id.data[i * 4 + 3] = 255; }
+  ox.putImageData(id, 0, 0); return o;
+}
+// ----- ขั้นค่าน้ำหนักแสงเงา (value): เงามืด → โทนกลาง -----
+function buildValueSteps() {
+  if (C.vsteps) return C.vsteps; C.vsteps = [];
+  if (!C.cv || C.line === C.cv) return C.vsteps; // ภาพต้นฉบับเป็นลายเส้น ไม่มีโทนให้ศึกษา
+  const c = document.createElement("canvas"); c.width = EW; c.height = EH; const x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(C.cv, 0, 0, EW, EH);
+  const d = x.getImageData(0, 0, EW, EH).data, N = EW * EH; let g = new Float32Array(N);
+  for (let i = 0; i < N; i++) g[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  g = gaussBlur(g, EW, EH, 2);
+  const R = { x0: Math.ceil(C.rect.x / 2) + 2, y0: Math.ceil(C.rect.y / 2) + 2, x1: Math.floor((C.rect.x + C.rect.w) / 2) - 2, y1: Math.floor((C.rect.y + C.rect.h) / 2) - 2 };
+  const subj = new Uint8Array(N); const vals = [];
+  for (let y = R.y0; y <= R.y1; y++) for (let xx = R.x0; xx <= R.x1; xx++) { const i = y * EW + xx; if (C.mask && !C.mask[i]) continue; subj[i] = 1; vals.push(g[i]); }
+  if (vals.length < 500) return C.vsteps; vals.sort((a, b) => a - b);
+  const t1 = vals[Math.floor(vals.length * 0.3)], t2 = vals[Math.floor(vals.length * 0.62)]; if (t2 - t1 < 12) return C.vsteps;
+  const smooth = (m) => { const o = new Uint8Array(N); for (let y = 2; y < EH - 2; y++) for (let xx = 2; xx < EW - 2; xx++) { let s = 0; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) s += m[(y + dy) * EW + xx + dx]; o[y * EW + xx] = s >= 13 ? 1 : 0; } return o; };
+  const dark = new Uint8Array(N), mid = new Uint8Array(N);
+  for (let i = 0; i < N; i++) if (subj[i]) { if (g[i] < t1) dark[i] = 1; else if (g[i] < t2) mid[i] = 1; }
+  const tip = C.ai?.light?.tip ? C.ai.light.tip + " " : "";
+  const mk = (m, tone, title, text) => {
+    m = smooth(m); let area = 0; for (let i = 0; i < N; i++) area += m[i]; if (area < N * 0.004) return null;
+    const edge = new Uint8Array(N); for (let y = 1; y < EH - 1; y++) for (let xx = 1; xx < EW - 1; xx++) { const i = y * EW + xx; if (m[i] && (!m[i - 1] || !m[i + 1] || !m[i - EW] || !m[i + EW])) edge[i] = 1; }
+    const paths = traceEdgeMap(edge).filter((c) => c.len >= 25).sort((a, b) => b.len - a.len).slice(0, 40).map((c) => chainPath(c.pts));
+    const small = new Uint8Array(MW * MH); for (let y = 0; y < MH; y++) for (let xx = 0; xx < MW; xx++) { const sx = Math.min(EW - 1, xx * 2), sy = Math.min(EH - 1, y * 2); small[y * MW + xx] = m[sy * EW + sx]; }
+    return { title, text, type: "value", tone, region: rleEnc(small), paths };
+  };
+  const a = mk(dark, "dark", "ค่าน้ำหนัก 1: เงามืด (shadow shapes)", tip + "มองให้เงาเป็นก้อนรูปทรง (shadow shape) แล้วลงด้วยดินสอแรเงา กดหนักให้เข้มสม่ำเสมอ ยังไม่ต้องเกลี่ยหรือใส่รายละเอียด");
+  const b = mk(mid, "mid", "ค่าน้ำหนัก 2: โทนกลาง (halftone)", "ลงโทนกลางด้วยแรงกดเบา เชื่อมระหว่างด้านแสงกับเงา ทำให้รูปทรงดูกลม พื้นที่ที่เหลือคือแสง ให้เว้นกระดาษไว้");
+  C.vsteps = [a, b].filter(Boolean); return C.vsteps;
+}
 function splitBig(steps) { // แต่ละขั้นเพิ่มไม่เกิน 12 เส้น (แบบคลิปสอนวาด ค่อย ๆ เติม)
   const out = [];
   for (const s of steps) {
-    if (s.cons || s.paths.length <= 12) { out.push(s); continue; }
+    if (s.cons || s.type === "value" || s.paths.length <= 12) { out.push(s); continue; }
     const n = s.paths.length, m = Math.max(6, Math.min(12, Math.ceil(n * 0.4)));
-    out.push({ ...s, title: (s.title + ": เส้นหลัก").slice(0, 40), paths: s.paths.slice(0, m) });
+    out.push({ ...s, title: (s.title + ": เส้นหลัก").slice(0, 40), paths: s.paths.slice(0, m), wt: s.wt && s.wt.slice(0, m) });
     const rest = s.paths.slice(m); const parts = Math.ceil(rest.length / 12);
-    for (let i = 0; i < parts; i++) out.push({ title: (s.title + ": รายละเอียด" + (parts > 1 ? " " + (i + 1) : "")).slice(0, 40), text: "เติมเส้นเล็ก ๆ ทีละเส้น ไม่ต้องรีบ เส้นสั้นให้ลากเร็ว ๆ จะได้เส้นสวย", paths: rest.slice(i * 12, (i + 1) * 12) });
+    const rw = s.wt ? s.wt.slice(m) : null;
+    for (let i = 0; i < parts; i++) out.push({ title: (s.title + ": รายละเอียด" + (parts > 1 ? " " + (i + 1) : "")).slice(0, 40), text: "เติมเส้นรอง (secondary lines) และรอยพับ ใช้น้ำหนักเส้นเบากว่าเส้นขอบนอก ลากเส้นสั้นด้วยข้อมือให้มั่นใจในจังหวะเดียว", paths: rest.slice(i * 12, (i + 1) * 12), wt: rw && rw.slice(i * 12, (i + 1) * 12) });
   }
   return out;
 }
@@ -1251,12 +1322,12 @@ function buildStageSteps() {
   }
   G.forEach((g, j) => {
     const b = buckets[j].sort((a, c) => c.len - a.len);
-    if (b.length) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน", paths: b.map((c) => chainPath(c.pts)) });
+    if (b.length) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน", paths: b.map((c) => chainPath(c.pts)), wt: b.map(chainW) });
   });
   return steps;
 }
 function buildSteps() {
-  if (C.stage) return splitBig(buildStageSteps());
+  if (C.stage) return splitBig([...buildStageSteps(), ...buildValueSteps()]);
   const P = LVP[C.level]; const minLen = C.minLen ?? (C.line ? Math.round(P.minLen * 0.5) : P.minLen);
   const ch0 = getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
   // ตัดเส้นที่ซ้อนทับเส้นยาวกว่า
@@ -1311,8 +1382,8 @@ function buildSteps() {
     groups.splice(bi, 2, { labels: [...a.labels, ...b.labels], tips: [...a.tips, ...b.tips], chains: [...a.chains, ...b.chains] });
   }
   for (const g of groups) steps.push({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 36), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบยาว ๆ ของส่วนนี้ก่อน แล้วค่อยเติมเส้นเล็ก ๆ ด้านใน",
-    paths: g.chains.sort((a, b) => b.len - a.len).map((c) => chainPath(c.pts)) });
-  return splitBig(steps.filter((s) => s.paths.length).map((s) => ({ title: s.title, text: s.text, paths: s.paths, ...(s.cons ? { cons: true, kind: s.kind } : {}) })));
+    paths: g.chains.sort((a, b) => b.len - a.len).map((c) => chainPath(c.pts)), wt: g.chains.map(chainW) });
+  return splitBig([...steps.filter((s) => s.paths.length).map((s) => ({ title: s.title, text: s.text, paths: s.paths, ...(s.wt ? { wt: s.wt } : {}), ...(s.cons ? { cons: true, kind: s.kind } : {}) })), ...buildValueSteps()]);
 }
 function recompute() {
   try {
@@ -1338,7 +1409,7 @@ function isLineArt(cv, r) { // ภาพเป็นลายเส้นอย�
 async function generate() {
   if (!C.b64) return;
   const hint = $("#cName").value.trim();
-  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.chainCache = {}; C.minLen = null;
+  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.vsteps = null; C.lineGray = null; C.chainCache = {}; C.minLen = null;
   if (navigator.onLine) {
     loading(true, "AI กำลังวาดลายเส้นสะอาดและแบ่งส่วนต่าง ๆ... (15–60 วินาที)");
     const already = isLineArt(C.cv, C.rect);
@@ -1364,13 +1435,16 @@ function stepSvg(L, upto, withRef) {
   return h + `</svg>`;
 }
 async function renderGenPreview() {
-  const L = { steps: C.steps }; const ref = await loadImg(C.ref);
+  const L = { steps: C.steps };
+  if (!C.grayRef || C.grayRef.src !== C.line) C.grayRef = { src: C.line, url: (C.line ? C.line : pencilSketch(C.cv)).toDataURL("image/jpeg", 0.8) };
+  const ref = await loadImg(C.grayRef.url);
   $("#genOut").innerHTML = `<div class="muted" style="margin-bottom:6px">เส้น<b style="color:${TUT.newC}">สีแดง</b> = วาดเพิ่มในขั้นนั้น · สีดำ = วาดไปแล้ว · เส้นโครง: <b style="color:${CONS_COL.gesture}">แกนท่าทาง</b> <b style="color:${CONS_COL.prop}">สัดส่วน</b> <b style="color:${CONS_COL.skel}">โครงไม้ขีด</b> <b style="color:${CONS_COL.shapes}">รูปทรง</b></div>` + sheetHtml(L, ref);
   $("#genBtns").classList.remove("hidden");
 }
 async function saveLesson() {
   if (!C.steps) return;
   const L = { id: uid(), name: $("#cName").value.trim() || C.name, createdAt: Date.now(), steps: C.steps, ref: C.ref };
+  L.ref = C.line && C.line !== C.cv ? C.line.toDataURL("image/jpeg", 0.85) : C.line === C.cv ? C.ref : pencilSketch(C.cv).toDataURL("image/jpeg", 0.85);
   L.thumb = lessonThumb(L); L.par = lessonPar(L);
   await DB.put("lessons", L); toast("บันทึกบทเรียนแล้ว 🎉"); go("home");
 }
@@ -1396,6 +1470,7 @@ function setStep(i) {
   D.step = i; D.board.setStep(i);
   const s = D.L.steps[i];
   $("#stepTitle").textContent = `${i + 1}. ${s.title}`; $("#stepText").textContent = s.text;
+  toggleShade(s.type === "value");
   loadImg(D.L.ref).then((ref) => { if (D.step === i) $("#dEx").src = stepImage(D.L, i, 520, ref || null).toDataURL("image/png"); });
   $("#stepLbl").textContent = `ขั้น ${i + 1}/${D.L.steps.length}`;
   $("#dDots").innerHTML = D.L.steps.map((_, k) => `<span class="${k === i ? "cur" : k < i ? "ok" : ""}">${k + 1}</span>`).join("");
@@ -1407,6 +1482,7 @@ function setStep(i) {
 }
 function sayStep() { const s = D.L.steps[D.step]; say(s.title + " " + s.text); }
 function toggleEraser() { D.board.eraser = !D.board.eraser; $("#tEraser").classList.toggle("on", D.board.eraser); }
+function toggleShade(v) { D.board.shade = v ?? !D.board.shade; $("#tShade").classList.toggle("on", D.board.shade); }
 function cycleOpacity() { const o = [0.85, 0.5, 0.25]; const n = o[(o.indexOf(D.board.guideOp) + 1) % o.length] ?? 0.85; D.board.guideOp = n; SET.guideOp = n; persistSet(); D.board.renderGuide(); toast("ความเข้มเส้นนำ " + Math.round(n * 100) + "%", 1000); }
 function exitDraw() {
   if (D.race && D.race.online) { if (!confirm("ออกจากการแข่งออนไลน์?")) return; leaveRoom(); go("online"); return; }
@@ -1467,8 +1543,10 @@ function watchDrawStatic(upto, opt = {}) {
   const L = WT.L, c = wCtx(); c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = "#fff"; c.fillRect(0, 0, 1500, 1125);
   if (opt.ref && WT.refImg) { c.globalAlpha = 0.3; c.drawImage(WT.refImg, 0, 0, 1500, 1125); c.globalAlpha = 1; }
   for (let i = 0; i < upto; i++) {
-    if (isCons(L, i)) { if (!opt.noCons) strokeD(c, WK, L.steps[i].paths, { color: consCol(L.steps[i]), width: 3, alpha: (opt.consAlpha ?? 0.9) * 0.75 }); }
-    else strokeD(c, WK, L.steps[i].paths, { color: TUT.oldC, width: 5 });
+    const sp = L.steps[i];
+    if (sp.type === "value") { fillRegion(c, 1500, 1125, sp, sp.tone === "dark" ? 0.45 : 0.3); continue; }
+    if (isCons(L, i)) { if (!opt.noCons) strokeD(c, WK, sp.paths, { color: consCol(sp), width: 3, alpha: (opt.consAlpha ?? 0.9) * 0.75 }); }
+    else strokeD(c, WK, sp.paths, { color: TUT.oldC, width: 5, wt: sp.wt });
   }
 }
 async function watchWait(ms, run) {
@@ -1488,6 +1566,10 @@ async function watchStart(from) {
     $("#wDots").innerHTML = L.steps.map((_, k) => `<span class="${k === i ? "cur" : k < i ? "ok" : ""}">${k + 1}</span>`).join("");
     if (WT.voice) say(s.title + " " + s.text);
     if (!(await watchWait(700, run))) return;
+    if (s.type === "value") { // ลงน้ำหนักค่อย ๆ เข้มขึ้น
+      for (let a = 0; a <= 1; a += 0.04) { if (WT.run !== run) return; while (WT.paused) await sleep(80); watchDrawStatic(i); fillRegion(c, 1500, 1125, s, a * (s.tone === "dark" ? 0.45 : 0.3)); strokeD(c, WK, s.paths, { color: TUT.newC, width: 2, dash: [8, 6], alpha: 0.7 }); await sleep(60 / WT.speed); }
+      if (!(await watchWait(1200, run))) return; continue;
+    }
     const S = s.paths.map(samplePath); const tot = S.reduce((a, p) => a + (p.len || 0), 0) || 1;
     const budget = clamp(1500 + s.paths.length * 350, 2500, 10000);
     const st = cons ? { color: consCol(s), width: 5 } : { color: TUT.newC, width: 6 };
@@ -1527,15 +1609,18 @@ function stepImage(L, i, w = 480, ref = null) {
   if (ref && isCons(L, i)) { x.globalAlpha = 0.3; x.drawImage(ref, 0, 0, w, h); x.globalAlpha = 1; }
   const lastIdx = L.steps.length - 1;
   for (let j = 0; j <= i; j++) {
-    if (isCons(L, j)) strokeD(x, k, L.steps[j].paths, { color: consCol(L.steps[j]), width: j === i ? 5 : 3, alpha: j === i ? 1 : 0.55 });
-    else strokeD(x, k, L.steps[j].paths, j === i ? { color: TUT.newC, width: 7 } : { color: TUT.oldC, width: 5 });
+    const sj = L.steps[j];
+    if (sj.type === "value") { fillRegion(x, w, h, sj, j === i ? 0.55 : sj.tone === "dark" ? 0.45 : 0.3); if (j === i) strokeD(x, k, sj.paths, { color: TUT.newC, width: 3, dash: [8, 6] }); continue; }
+    if (isCons(L, j)) strokeD(x, k, sj.paths, { color: consCol(sj), width: j === i ? 5 : 3, alpha: j === i ? 1 : 0.55 });
+    else strokeD(x, k, sj.paths, j === i ? { color: TUT.newC, width: 7, wt: sj.wt } : { color: TUT.oldC, width: 5, wt: sj.wt });
   }
   return c;
 }
 function finalImage(L, w = 480) {
   const h = Math.round(w * 0.75), k = w / W, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d");
   x.fillStyle = "#fff"; x.fillRect(0, 0, w, h);
-  L.steps.forEach((s, j) => { if (!isCons(L, j)) strokeD(x, k, s.paths, { color: TUT.oldC, width: 5 }); });
+  L.steps.forEach((s, j) => { if (s.type === "value") fillRegion(x, w, h, s, s.tone === "dark" ? 0.45 : 0.3); });
+  L.steps.forEach((s, j) => { if (!isCons(L, j) && s.type !== "value") strokeD(x, k, s.paths, { color: TUT.oldC, width: 5, wt: s.wt }); });
   return c;
 }
 function sheetHtml(L, ref = null) {

@@ -1,5 +1,5 @@
 // วาดเก่ง — service worker: ให้แอปเปิดได้แม้ไม่มีเน็ต
-const CACHE = "wadkeng-v10";
+const CACHE = "wadkeng-v11";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", (e) => {
