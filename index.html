@@ -101,7 +101,7 @@ h2{margin:6px 0 12px;font-size:20px}
 .kv{display:flex;justify-content:space-between;font-size:16px;color:#555}
 table.lb{width:100%;border-collapse:collapse;font-size:16px}
 table.lb td,table.lb th{padding:6px;border-bottom:1px solid var(--line);text-align:left}
-.prev-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:10px}
+.prev-steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .prev-steps .card{padding:6px;cursor:default}
 .prev-steps svg{width:100%;aspect-ratio:4/3;background:#fff;border-radius:10px;border:1px solid var(--line);display:block}
 .pick{border:3px dashed #f3b48f;border-radius:18px;aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#fff8f2;color:var(--or2);font-size:20px;font-weight:700;cursor:pointer;overflow:hidden;position:relative}
@@ -112,6 +112,8 @@ table.lb td,table.lb th{padding:6px;border-bottom:1px solid var(--line);text-ali
 label.ck{display:flex;align-items:center;gap:10px;font-size:17px}
 label.ck input{width:26px;height:26px}
 input[type=range]{padding:0;border:0}
+#cropBox{position:absolute;border:3px solid #ff7a3d;box-shadow:0 0 0 9999px #0008;cursor:move;touch-action:none}
+.hd{position:absolute;width:32px;height:32px;background:#fff;border:3px solid #ff7a3d;border-radius:50%;touch-action:none}
 </style>
 </head>
 <body>
@@ -137,19 +139,25 @@ input[type=range]{padding:0;border:0}
     <div class="two">
       <div class="col">
         <label class="pick" id="pickBox"><span>📷 ถ่ายรูป / เลือกภาพตัวอย่าง</span><img id="pickImg" class="hidden"><input id="fileIn" type="file" accept="image/*" class="hidden"></label>
+        <button id="btnRecrop" class="hidden" onclick="openCrop()">✂️ ครอปใหม่</button>
         <input id="cName" placeholder="ชื่อภาพ เช่น แมวน้อย (ไม่ใส่ก็ได้)">
         <div class="seg" id="cLevel">
-          <button data-l="easy">ง่าย (5 ขั้น)</button><button data-l="normal" class="on">ปกติ (7 ขั้น)</button><button data-l="detail">ละเอียด (10 ขั้น)</button>
+          <button data-l="easy">ง่าย</button><button data-l="normal" class="on">ปกติ</button><button data-l="detail">ละเอียด</button>
         </div>
-        <button class="pri big" id="btnGen" disabled>✨ ให้ AI แยกขั้นตอน</button>
-        <div class="muted">ภาพการ์ตูนหรือลายเส้นชัด ๆ จะได้ขั้นตอนที่ดีที่สุด</div>
+        <button class="pri big" id="btnGen" disabled>✨ สร้างขั้นตอนการวาด</button>
+        <div class="muted">แอปจะหาเส้นจากภาพจริง แล้วให้ AI ช่วยแบ่งส่วนและเขียนคำอธิบาย · ครอปให้เหลือเฉพาะตัวที่จะวาด จะได้เส้นที่ดีที่สุด</div>
       </div>
       <div class="col">
+        <div id="genCtl" class="panel col hidden">
+          <label>ความละเอียดเส้น: ตัดเส้นที่สั้นกว่า <b id="minLenV"></b><input type="range" id="minLen" min="6" max="90" step="1"></label>
+          <label class="ck"><input type="checkbox" id="cutBg" checked> ตัดเส้นพื้นหลังออก</label>
+          <div class="muted" id="genInfo"></div>
+        </div>
         <div id="genOut" class="muted">ขั้นตอนจะแสดงที่นี่</div>
         <div class="row hidden" id="genBtns">
           <button onclick="regen(-1)">➖ ง่ายขึ้น</button>
-          <button onclick="regen(0)">🔄 สร้างใหม่</button>
           <button onclick="regen(1)">➕ ละเอียดขึ้น</button>
+          <button onclick="generate()">🔄 ให้ AI ดูใหม่</button>
           <div class="sp"></div>
           <button class="grn big" onclick="saveLesson()">💾 บันทึกบทเรียน</button>
         </div>
@@ -480,7 +488,7 @@ class Board {
     }
     // จุดเริ่ม + ลำดับเส้น
     if (vis.includes(this.step)) {
-      this.L.steps[this.step].paths.forEach((d, n) => {
+      this.L.steps[this.step].paths.slice(0, 8).forEach((d, n) => {
         const p = pathStart(d); if (!p) return;
         h += `<circle cx="${p[0]}" cy="${p[1]}" r="9" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}"/><text x="${p[0] + 11}" y="${p[1] - 9}" font-size="20" font-weight="700" fill="#2bb673" opacity="${Math.max(0.5, this.guideOp)}">${n + 1}</text>`;
       });
@@ -494,14 +502,16 @@ class Board {
     const g = this.svg.querySelector("#demoG"); if (!g) return;
     g.innerHTML = "";
     const NS = "http://www.w3.org/2000/svg";
-    for (const d of this.L.steps[this.step].paths) {
+    const dps = this.L.steps[this.step].paths;
+    const totLen = dps.reduce((a, d) => a + pathLen(d), 0) || 1, budget = Math.min(12000, 1500 + dps.length * 400);
+    for (const d of dps) {
       if (this.demoStop) break;
       const p = document.createElementNS(NS, "path");
       p.setAttribute("d", d); p.setAttribute("fill", "none"); p.setAttribute("stroke", "#3d7bff"); p.setAttribute("stroke-width", "6"); p.setAttribute("stroke-linecap", "round");
       g.appendChild(p);
       const len = p.getTotalLength() || 1; p.style.strokeDasharray = len; p.style.strokeDashoffset = len;
       const dot = document.createElementNS(NS, "circle"); dot.setAttribute("r", "11"); dot.setAttribute("fill", "#3d7bff"); g.appendChild(dot);
-      const dur = Math.max(500, Math.min(2500, len / 0.4));
+      const dur = Math.max(dps.length > 15 ? 90 : 400, Math.min(2500, (len / totLen) * budget));
       const t0 = performance.now();
       await new Promise((res) => {
         const f = (t) => {
@@ -512,7 +522,7 @@ class Board {
         };
         requestAnimationFrame(f);
       });
-      dot.remove(); await sleep(150);
+      dot.remove(); if (dps.length <= 15) await sleep(150);
     }
     await sleep(700);
     if (!this.demoStop) { g.style.transition = "opacity .6s"; g.style.opacity = 0; await sleep(650); g.innerHTML = ""; g.style.opacity = 1; }
@@ -644,92 +654,336 @@ async function lessonMenu(id) {
 }
 async function delLesson(id) { if (!confirm("ลบบทเรียนนี้? (ผลงานยังอยู่ในสมุดผลงาน)")) return; await DB.del("lessons", id); closeModal(); renderHome(); }
 
-// ======================= CREATE (AI) =======================
-const C = { b64: null, ref: null, level: "normal", steps: null, name: "" };
+// ======================= CREATE (เส้นจากภาพจริง + AI ช่วยแบ่งส่วน) =======================
+const C = { ref: null, b64: null, img: null, rect: null, cv: null, level: "normal", ai: null, mask: null, chainCache: {}, steps: null, name: "", minLen: null, cutBg: true };
 const LV = ["easy", "normal", "detail"];
+const LVP = { easy: { sigma: 2.0, pct: 0.86, ink: 24, minLen: 40, maxSteps: 5 }, normal: { sigma: 1.5, pct: 0.8, ink: 18, minLen: 26, maxSteps: 7 }, detail: { sigma: 1.1, pct: 0.75, ink: 13, minLen: 14, maxSteps: 10 } };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function resetCreate() {
-  Object.assign(C, { b64: null, ref: null, steps: null, name: "" });
-  $("#pickImg").classList.add("hidden"); $("#pickBox span").classList.remove("hidden");
-  $("#btnGen").disabled = true; $("#genOut").innerHTML = "ขั้นตอนจะแสดงที่นี่"; $("#genBtns").classList.add("hidden"); $("#cName").value = "";
+  Object.assign(C, { ref: null, b64: null, img: null, rect: null, cv: null, ai: null, mask: null, chainCache: {}, steps: null, name: "", minLen: null });
+  $("#pickImg").classList.add("hidden"); $("#pickBox span").classList.remove("hidden"); $("#btnRecrop").classList.add("hidden");
+  $("#btnGen").disabled = true; $("#genOut").innerHTML = "ขั้นตอนจะแสดงที่นี่"; $("#genBtns").classList.add("hidden"); $("#genCtl").classList.add("hidden"); $("#cName").value = "";
 }
-$("#cLevel").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; C.level = b.dataset.l; $$("#cLevel button").forEach((x) => x.classList.toggle("on", x === b)); };
+function setLevelUI() { $$("#cLevel button").forEach((x) => x.classList.toggle("on", x.dataset.l === C.level)); }
+$("#cLevel").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; C.level = b.dataset.l; C.minLen = null; setLevelUI(); if (C.steps) recompute(); };
 $("#fileIn").onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return;
   const img = new Image(); img.src = URL.createObjectURL(f); await img.decode().catch(() => {});
+  C.img = img; e.target.value = ""; openCrop();
+};
+// ----- ครอปภาพ -----
+function openCrop() {
+  if (!C.img) return;
+  modal(`<h3>✂️ ลากกรอบให้เหลือเฉพาะตัวที่จะวาด</h3>
+    <div id="cropWrap" style="position:relative;touch-action:none;overflow:hidden;margin:0 auto;width:max-content">
+      <canvas id="cropCv" style="display:block"></canvas>
+      <div id="cropBox"><i data-h="tl" class="hd" style="left:-16px;top:-16px"></i><i data-h="tr" class="hd" style="right:-16px;top:-16px"></i><i data-h="bl" class="hd" style="left:-16px;bottom:-16px"></i><i data-h="br" class="hd" style="right:-16px;bottom:-16px"></i></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button onclick="cropApply(true)">ใช้ทั้งภาพ</button><div class="sp"></div><button class="pri big" onclick="cropApply(false)">✓ ตกลง</button></div>`);
+  const cv = $("#cropCv"), img = C.img;
+  const s = Math.min((Math.min(560, innerWidth - 80)) / img.naturalWidth, (innerHeight * 0.6) / img.naturalHeight);
+  cv.width = Math.round(img.naturalWidth * s); cv.height = Math.round(img.naturalHeight * s);
+  cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+  C.cs = s; const R = (C.cr = { x: cv.width * 0.06, y: cv.height * 0.06, w: cv.width * 0.88, h: cv.height * 0.88 });
+  const box = $("#cropBox"); const draw = () => Object.assign(box.style, { left: R.x + "px", top: R.y + "px", width: R.w + "px", height: R.h + "px" }); draw();
+  let drag = null; const wrap = $("#cropWrap");
+  wrap.onpointerdown = (e) => { const h = e.target.dataset.h || (e.target === box ? "m" : null); if (!h) return; e.preventDefault(); drag = { h, x: e.clientX, y: e.clientY, r: { ...R } }; try { e.target.setPointerCapture(e.pointerId); } catch {} };
+  wrap.onpointermove = (e) => {
+    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y, r = drag.r, W = cv.width, H = cv.height, m = 40;
+    let { x, y, w, h } = r;
+    if (drag.h === "m") { x = clamp(r.x + dx, 0, W - r.w); y = clamp(r.y + dy, 0, H - r.h); }
+    else {
+      if (drag.h.includes("l")) { x = clamp(r.x + dx, 0, r.x + r.w - m); w = r.x + r.w - x; }
+      if (drag.h.includes("r")) w = clamp(r.w + dx, m, W - r.x);
+      if (drag.h.includes("t")) { y = clamp(r.y + dy, 0, r.y + r.h - m); h = r.y + r.h - y; }
+      if (drag.h.includes("b")) h = clamp(r.h + dy, m, H - r.y);
+    }
+    Object.assign(R, { x, y, w, h }); draw();
+  };
+  wrap.onpointerup = wrap.onpointercancel = () => (drag = null);
+}
+function cropApply(all) {
+  const img = C.img, s = C.cs, R = C.cr;
+  const sx = all ? 0 : R.x / s, sy = all ? 0 : R.y / s, sw = all ? img.naturalWidth : R.w / s, sh = all ? img.naturalHeight : R.h / s;
   const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d");
   x.fillStyle = "#fff"; x.fillRect(0, 0, W, H);
-  const s = Math.min(W / img.naturalWidth, H / img.naturalHeight); const w = img.naturalWidth * s, h = img.naturalHeight * s;
-  x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
-  C.ref = c.toDataURL("image/jpeg", 0.8); C.b64 = C.ref.split(",")[1];
+  const k = Math.min(W / sw, H / sh), w = sw * k, h = sh * k, dx = (W - w) / 2, dy = (H - h) / 2;
+  x.drawImage(img, sx, sy, sw, sh, dx, dy, w, h);
+  C.cv = c; C.rect = { x: dx, y: dy, w, h };
+  C.ref = c.toDataURL("image/jpeg", 0.82); C.b64 = C.ref.split(",")[1];
+  C.ai = null; C.mask = null; C.chainCache = {}; C.steps = null;
   $("#pickImg").src = C.ref; $("#pickImg").classList.remove("hidden"); $("#pickBox span").classList.add("hidden");
-  $("#btnGen").disabled = false; e.target.value = "";
-};
-$("#btnGen").onclick = () => generate();
-function regen(dir) { C.level = LV[Math.max(0, Math.min(2, LV.indexOf(C.level) + dir))]; $$("#cLevel button").forEach((x) => x.classList.toggle("on", x.dataset.l === C.level)); generate(); }
-
-function buildPrompt(level, hint) { // ต้องตรงกับ netlify/edge-functions/steps.js
-  const L = { easy: { n: 5, detail: "Keep it simple: only the main shapes and the most important details. Max 40 paths total." },
-    normal: { n: 7, detail: "Moderate detail. Max 70 paths total." }, detail: { n: 10, detail: "More details and texture, but still traceable by a child. Max 110 paths total." } }[level];
-  return `You are a friendly drawing teacher for an 11-year-old Thai child.
-The image is exactly 1000 x 750 pixels (origin top-left). Create a step-by-step drawing lesson that TRACES THIS PICTURE:
-every line must lie exactly on the subject's real contours/features in the image so the child can trace over it.
-${hint ? `The subject is probably: ${hint}.` : ""}
-Make exactly ${L.n} steps that follow a real drawing method:
-- Step 1: light construction — simple shapes (circles, ovals, boxes) for the main masses + 1-3 guide lines for proportion/direction.
-- Middle steps: main outlines part by part (big parts first, then smaller parts).
-- Later steps: details (eyes, patterns, textures).
-- Last step: a few simple shading/hatching lines on the shadow side.
-${L.detail}
-Each step has 1-14 paths. Each path is an SVG path "d" string using ONLY absolute commands M, L, Q, C, Z with integer coordinates inside 0..1000 x 0..750.
-Use smooth curves (Q/C) for organic shapes. One continuous stroke per path (draw it in the order a person would draw it). Ignore the background unless it is part of the subject.
-Write in Thai: "name" (short subject name), and for each step "title" (max 25 characters) and "text" (1-2 short sentences: what to draw now and a technique tip / why, friendly for an 11-year-old).
-Return ONLY JSON: {"name":"...","steps":[{"title":"...","text":"...","paths":["M 100 200 Q 150 120 200 200"]}]}`;
+  $("#btnRecrop").classList.remove("hidden"); $("#btnGen").disabled = false;
+  $("#genOut").innerHTML = "กด ✨ สร้างขั้นตอนการวาด"; $("#genBtns").classList.add("hidden"); $("#genCtl").classList.add("hidden");
+  closeModal();
 }
-async function aiViaNetlify(hint) {
-  const r = await fetch("/api/steps", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: C.b64, level: C.level, hint }) });
-  if (r.status === 404 || r.status === 405) throw Object.assign(new Error("no-func"), { noFunc: true });
-  const t = (await r.text()).trim(); let j;
-  try { j = JSON.parse(t); } catch { throw new Error("เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ"); }
-  if (!j.ok) throw new Error(j.error || "AI error"); return j;
+// ----- หาเส้นจากภาพ (Canny + ต่อเส้น) -----
+const EW = 500, EH = 375;
+function gaussBlur(src, w, h, sigma) {
+  const r = Math.ceil(sigma * 3), k = []; let s = 0;
+  for (let i = -r; i <= r; i++) { const v = Math.exp(-(i * i) / (2 * sigma * sigma)); k.push(v); s += v; }
+  for (let i = 0; i < k.length; i++) k[i] /= s;
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let a = 0; for (let i = -r; i <= r; i++) a += src[y * w + clamp(x + i, 0, w - 1)] * k[i + r]; tmp[y * w + x] = a; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let a = 0; for (let i = -r; i <= r; i++) a += tmp[clamp(y + i, 0, h - 1) * w + x] * k[i + r]; out[y * w + x] = a; }
+  return out;
 }
-async function aiDirect(hint) {
-  const body = { contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: C.b64 } }, { text: buildPrompt(C.level, hint) }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.4 } };
-  let last = "";
-  for (const m of ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"]) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": SET.key }, body: JSON.stringify(body) });
-    if (r.status === 404) { last = m + " not found"; continue; }
-    const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || "Gemini " + r.status);
-    const txt = (j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").replace(/^```(json)?/i, "").replace(/```\s*$/, "").trim();
-    return JSON.parse(txt);
+function extractChains(P, useMask) {
+  const w = EW, h = EH, N = w * h;
+  const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const cx = cv.getContext("2d", { willReadFrequently: true });
+  cx.drawImage(C.cv, 0, 0, w, h); const d = cx.getImageData(0, 0, w, h).data;
+  const R = { x0: Math.ceil(C.rect.x / 2) + 3, y0: Math.ceil(C.rect.y / 2) + 3, x1: Math.floor((C.rect.x + C.rect.w) / 2) - 4, y1: Math.floor((C.rect.y + C.rect.h) / 2) - 4 };
+  const inR = (x, y) => x >= R.x0 && x <= R.x1 && y >= R.y0 && y <= R.y1;
+  let g = new Float32Array(N); const hist = new Uint32Array(256); let cnt = 0;
+  for (let i = 0; i < N; i++) { const v = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; g[i] = v; const x = i % w, y = (i / w) | 0; if (inR(x, y)) { hist[v | 0]++; cnt++; } }
+  const pctl = (p) => { let a = 0; for (let i = 0; i < 256; i++) { a += hist[i]; if (a >= cnt * p) return i; } return 255; };
+  const lo = pctl(0.02), hi = Math.max(lo + 10, pctl(0.98));
+  for (let i = 0; i < N; i++) g[i] = clamp(((g[i] - lo) / (hi - lo)) * 255, 0, 255);
+  { // ขอบภาพ: เติมสีจากขอบภาพจริงลงในพื้นที่ว่าง กันไม่ให้เกิดเส้นตรงที่ขอบ
+    const ix0 = R.x0 - 1, iy0 = R.y0 - 1, ix1 = R.x1 + 1, iy1 = R.y1 + 1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x >= ix0 && x <= ix1 && y >= iy0 && y <= iy1) continue;
+      g[y * w + x] = g[clamp(y, iy0, iy1) * w + clamp(x, ix0, ix1)];
+    }
   }
-  throw new Error(last);
+  g = gaussBlur(g, w, h, P.sigma);
+  const mag = new Float32Array(N), dir = new Uint8Array(N);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    const gx = -g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1] + g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1];
+    const gy = -g[i - w - 1] - 2 * g[i - w] - g[i - w + 1] + g[i + w - 1] + 2 * g[i + w] + g[i + w + 1];
+    mag[i] = Math.hypot(gx, gy);
+    let a = (Math.atan2(gy, gx) * 180) / Math.PI; if (a < 0) a += 180;
+    dir[i] = a < 22.5 || a >= 157.5 ? 0 : a < 67.5 ? 1 : a < 112.5 ? 2 : 3;
+  }
+  const nm = new Float32Array(N); const vals = [];
+  const off = [[1, 0], [1, 1], [0, 1], [-1, 1]];
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    if (!inR(x, y)) continue; const i = y * w + x, m = mag[i]; if (m < 4) continue;
+    const [ox, oy] = off[dir[i]];
+    if (m >= mag[i + oy * w + ox] && m >= mag[i - oy * w - ox]) { nm[i] = m; vals.push(m); }
+  }
+  if (!vals.length) return [];
+  vals.sort((a, b) => a - b);
+  const hiT = vals[Math.floor(vals.length * P.pct)], loT = hiT * 0.45;
+  const mask = useMask && C.mask ? C.mask : null;
+  const edge = new Uint8Array(N); const st = [];
+  for (let i = 0; i < N; i++) if (nm[i] >= hiT && (!mask || mask[i])) { edge[i] = 1; st.push(i); }
+  while (st.length) {
+    const i = st.pop(); const x = i % w, y = (i / w) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const j = (y + dy) * w + x + dx; if (j < 0 || j >= N || edge[j]) continue;
+      if (nm[j] >= loT && (!mask || mask[j])) { edge[j] = 1; st.push(j); }
+    }
+  }
+  // เส้นหมึก: จุดที่มืดกว่าบริเวณรอบ ๆ ชัดเจน (ช่วยภาพการ์ตูน/ลายเส้น)
+  {
+    const g1 = gaussBlur(g, w, h, 1), loc = gaussBlur(g, w, h, 7);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x; if (!inR(x, y) || (mask && !mask[i])) continue;
+      if (g1[i] < loc[i] - P.ink && g1[i] < 170) edge[i] = 1;
+    }
+  }
+  // เชื่อมช่องว่าง 1 px (dilate) ก่อนทำเส้นให้บาง
+  {
+    const src = edge.slice();
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x; if (src[i]) continue;
+      if (src[i - 1] + src[i + 1] + src[i - w] + src[i + w] + src[i - w - 1] + src[i - w + 1] + src[i + w - 1] + src[i + w + 1] >= 2) edge[i] = 1;
+    }
+  }
+  // Zhang-Suen thinning
+  for (let it = 0; it < 30; it++) {
+    let changed = false;
+    for (const pass of [0, 1]) {
+      const del = [];
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x; if (!edge[i]) continue;
+        const p = [edge[i - w], edge[i - w + 1], edge[i + 1], edge[i + w + 1], edge[i + w], edge[i + w - 1], edge[i - 1], edge[i - w - 1]];
+        const B = p.reduce((a, b) => a + b, 0); if (B < 2 || B > 6) continue;
+        let A = 0; for (let k = 0; k < 8; k++) if (!p[k] && p[(k + 1) % 8]) A++;
+        if (A !== 1) continue;
+        if (pass === 0 ? (p[0] * p[2] * p[4] || p[2] * p[4] * p[6]) : (p[0] * p[2] * p[6] || p[0] * p[4] * p[6])) continue;
+        del.push(i);
+      }
+      del.forEach((i) => (edge[i] = 0)); if (del.length) changed = true;
+    }
+    if (!changed) break;
+  }
+  // ต่อจุดเป็นเส้น
+  const NB = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]];
+  const nbCount = (i) => { const x = i % w, y = (i / w) | 0; let c = 0; for (const [dx, dy] of NB) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && edge[yy * w + xx]) c++; } return c; };
+  const vis = new Uint8Array(N); const chains = [];
+  const walk = (s) => {
+    const pts = [s]; vis[s] = 1; let cur = s;
+    for (;;) {
+      const x = cur % w, y = (cur / w) | 0; let nx = -1;
+      for (const [dx, dy] of NB) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const j = yy * w + xx; if (edge[j] && !vis[j]) { nx = j; break; } }
+      if (nx < 0) break; vis[nx] = 1; pts.push(nx); cur = nx;
+    }
+    return pts;
+  };
+  for (let i = 0; i < N; i++) if (edge[i] && !vis[i] && nbCount(i) === 1) chains.push(walk(i));
+  for (let i = 0; i < N; i++) if (edge[i] && !vis[i]) chains.push(walk(i));
+  const rdp = (pts, eps) => {
+    if (pts.length < 3) return pts;
+    const [ax, ay] = pts[0], [bx, by] = pts[pts.length - 1]; const L = Math.hypot(bx - ax, by - ay) || 1;
+    let mx = 0, mi = 0;
+    for (let i = 1; i < pts.length - 1; i++) { const dd = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / L; if (dd > mx) { mx = dd; mi = i; } }
+    if (mx <= eps) return [pts[0], pts[pts.length - 1]];
+    return rdp(pts.slice(0, mi + 1), eps).slice(0, -1).concat(rdp(pts.slice(mi), eps));
+  };
+  const out = [];
+  for (const ch of chains) {
+    if (ch.length < 4) continue;
+    const pts = rdp(ch.map((i) => [(i % w) * 2, ((i / w) | 0) * 2]), 1.8);
+    let len = 0, sx = 0, sy = 0;
+    for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    for (const p of pts) { sx += p[0]; sy += p[1]; }
+    out.push({ pts, len, cx: sx / pts.length, cy: sy / pts.length });
+  }
+  return out;
 }
-function cleanSteps(steps) {
-  return (steps || []).map((s) => ({ title: String(s.title || "").slice(0, 40), text: String(s.text || "").slice(0, 300),
-    paths: (s.paths || []).filter((d) => typeof d === "string" && /^\s*M/i.test(d) && pathLen(d) > 3).slice(0, 20) })).filter((s) => s.paths.length);
+function chainPath(pts) {
+  const r = (v) => Math.round(v);
+  if (pts.length === 2) return `M ${r(pts[0][0])} ${r(pts[0][1])} L ${r(pts[1][0])} ${r(pts[1][1])}`;
+  let d = `M ${r(pts[0][0])} ${r(pts[0][1])}`;
+  for (let i = 1; i < pts.length - 1; i++) d += ` Q ${r(pts[i][0])} ${r(pts[i][1])} ${r((pts[i][0] + pts[i + 1][0]) / 2)} ${r((pts[i][1] + pts[i + 1][1]) / 2)}`;
+  const l = pts[pts.length - 1]; return d + ` L ${r(l[0])} ${r(l[1])}`;
 }
+// ----- AI: หาตำแหน่งส่วนต่าง ๆ -----
+function buildPrompt(hint) { // ต้องตรงกับ netlify/edge-functions/steps.js
+  return `You help an 11-year-old Thai child learn to draw the picture in this image.${hint ? ` The subject is probably: ${hint}.` : ""}
+Find the main subject and split it into the parts an artist would draw, then return ONLY JSON:
+{"name":"short Thai name of the subject",
+ "overall_tip":"1 Thai sentence about proportions/pose of the whole subject",
+ "subject":{"box_2d":[ymin,xmin,ymax,xmax],"mask":"segmentation mask of the subject inside its box as a base64 PNG (omit if you cannot)"},
+ "parts":[{"label":"Thai name of the part","box_2d":[ymin,xmin,ymax,xmax],"tip":"1 short friendly Thai sentence: how to draw this part (shape to start with, direction, what to notice)"}]}
+Rules: box_2d values are integers normalized 0-1000 relative to the image height/width. Give 4-10 parts that cover the subject (e.g. head, body, arms, legs, cape, weapon), listed in the order an artist should draw them: biggest/central parts first, small accessories last. Boxes must be tight around each part.`;
+}
+async function aiAnalyze(hint) {
+  try {
+    const r = await fetch("/api/steps", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: C.b64, hint }) });
+    if (r.status === 404 || r.status === 405) throw Object.assign(new Error("no-func"), { noFunc: true });
+    const t = (await r.text()).trim(); let j;
+    try { j = JSON.parse(t); } catch { throw new Error("เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ"); }
+    if (!j.ok) throw new Error(j.error || "AI error"); return j;
+  } catch (e) {
+    if (!e.noFunc) throw e;
+    if (!SET.key) throw new Error("ไม่พบฟังก์ชัน AI และไม่ได้ใส่ key ในตั้งค่า");
+    const body = { contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: C.b64 } }, { text: buildPrompt(hint) }] }], generationConfig: { responseMimeType: "application/json", temperature: 0.3 } };
+    for (const m of ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"]) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": SET.key }, body: JSON.stringify(body) });
+      if (r.status === 404) continue;
+      const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || "Gemini " + r.status);
+      return JSON.parse((j.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("").replace(/^```(json)?/i, "").replace(/```\s*$/, "").trim());
+    }
+    throw new Error("ไม่พบรุ่น Gemini");
+  }
+}
+const toBox = (b) => Array.isArray(b) && b.length === 4 && b.every((v) => isFinite(v)) ? { x0: Math.min(b[1], b[3]), x1: Math.max(b[1], b[3]), y0: Math.min(b[0], b[2]) * 0.75, y1: Math.max(b[0], b[2]) * 0.75 } : null;
+async function buildMask() {
+  C.mask = null; const sb = toBox(C.ai?.subject?.box_2d); if (!sb) return;
+  const m = new Uint8Array(EW * EH);
+  const bx0 = Math.floor(sb.x0 / 2), by0 = Math.floor(sb.y0 / 2), bx1 = Math.ceil(sb.x1 / 2), by1 = Math.ceil(sb.y1 / 2);
+  let ok = false; const ms = C.ai.subject.mask;
+  if (typeof ms === "string" && ms.length > 50) {
+    try {
+      const im = new Image(); im.src = ms.startsWith("data:") ? ms : "data:image/png;base64," + ms; await im.decode();
+      const bw = Math.max(1, bx1 - bx0), bh = Math.max(1, by1 - by0);
+      const c = document.createElement("canvas"); c.width = bw; c.height = bh; const x = c.getContext("2d", { willReadFrequently: true });
+      x.drawImage(im, 0, 0, bw, bh); const dd = x.getImageData(0, 0, bw, bh).data; let on = 0;
+      for (let y = 0; y < bh; y++) for (let xx = 0; xx < bw; xx++) { const k = (y * bw + xx) * 4; const v = Math.max(dd[k], dd[k + 1], dd[k + 2]) * (dd[k + 3] / 255); if (v > 127) { const gx = bx0 + xx, gy = by0 + y; if (gx >= 0 && gy >= 0 && gx < EW && gy < EH) { m[gy * EW + gx] = 1; on++; } } }
+      ok = on > bw * bh * 0.05;
+    } catch {}
+  }
+  if (ok) { // ขยายขอบ mask 8 px ให้ได้เส้นรอบนอก
+    const r = 8, src = m.slice();
+    for (let y = 0; y < EH; y++) for (let x = 0; x < EW; x++) if (src[y * EW + x]) for (let dy = -r; dy <= r; dy += 2) for (let dx = -r; dx <= r; dx += 2) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < EW && yy < EH) m[yy * EW + xx] = 1; }
+  } else { // ใช้กรอบของตัวแบบ (ขยาย 6%)
+    const px = (bx1 - bx0) * 0.06, py = (by1 - by0) * 0.06;
+    for (let y = Math.max(0, by0 - py | 0); y < Math.min(EH, by1 + py); y++) for (let x = Math.max(0, bx0 - px | 0); x < Math.min(EW, bx1 + px); x++) m[y * EW + x] = 1;
+  }
+  C.mask = m; C.maskKind = ok ? "mask" : "box";
+}
+// ----- จัดเส้นเป็นขั้นตอน -----
+function getChains() {
+  const P = LVP[C.level], key = C.level + "|" + (C.cutBg && C.mask ? 1 : 0);
+  if (!C.chainCache[key]) C.chainCache[key] = extractChains(P, C.cutBg);
+  return C.chainCache[key];
+}
+function buildSteps() {
+  const P = LVP[C.level]; const minLen = C.minLen ?? P.minLen;
+  const ch = getChains().filter((c) => c.len >= minLen).sort((a, b) => b.len - a.len);
+  if (!ch.length) throw new Error("ไม่พบเส้นในภาพ ลองครอปใหม่หรือเลือกระดับละเอียด");
+  const total = ch.reduce((a, c) => a + c.len, 0);
+  const parts = (C.ai?.parts || []).map((p) => ({ label: String(p.label || "").slice(0, 30), tip: String(p.tip || "").slice(0, 200), box: toBox(p.box_2d) })).filter((p) => p.box && p.label && p.box.x1 - p.box.x0 > 8 && p.box.y1 - p.box.y0 > 8).slice(0, 10);
+  const head = [];
+  if (parts.length) head.push({ title: "โครงร่างรูปทรง", text: `${C.ai.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ กำหนดตำแหน่งและขนาดของ ${parts.map((p) => p.label).join(", ")} ก่อน`,
+    paths: parts.map((p) => circ(Math.round((p.box.x0 + p.box.x1) / 2), Math.round((p.box.y0 + p.box.y1) / 2), Math.round(((p.box.x1 - p.box.x0) / 2) * 0.92), Math.round(((p.box.y1 - p.box.y0) / 2) * 0.92))) });
+  const used = new Set(); const main = []; let acc = 0;
+  for (const c of ch) if (acc < total * 0.3 && c.len >= minLen * 3) { main.push(c); used.add(c); acc += c.len; }
+  if (main.length) head.push({ title: "เส้นหลักเส้นยาว", text: "ลากเส้นยาว ๆ ที่เป็นขอบใหญ่ของภาพก่อน ลากทีเดียวให้ต่อเนื่อง ไม่ต้องกดแรง", chains: main });
+  const rest = ch.filter((c) => !used.has(c)); const smallT = minLen * 1.8;
+  const details = rest.filter((c) => c.len < smallT), mid = rest.filter((c) => c.len >= smallT);
+  let groups = [];
+  if (parts.length) {
+    const b = parts.map(() => []); const other = [];
+    for (const c of mid) {
+      let best = -1, area = Infinity;
+      parts.forEach((p, k) => { if (c.cx >= p.box.x0 && c.cx <= p.box.x1 && c.cy >= p.box.y0 && c.cy <= p.box.y1) { const a = (p.box.x1 - p.box.x0) * (p.box.y1 - p.box.y0); if (a < area) { area = a; best = k; } } });
+      best >= 0 ? b[best].push(c) : other.push(c);
+    }
+    parts.forEach((p, k) => b[k].length && groups.push({ labels: [p.label], tips: [p.tip], chains: b[k] }));
+    if (other.length) groups.push({ labels: ["เส้นอื่น ๆ"], tips: ["เติมเส้นที่เหลือรอบ ๆ ให้ภาพสมบูรณ์"], chains: other });
+  } else if (mid.length) {
+    const t = [[], [], []]; mid.forEach((c) => t[Math.min(2, Math.floor((c.cy / H) * 3))].push(c));
+    ["ส่วนบน", "ส่วนกลาง", "ส่วนล่าง"].forEach((n, k) => t[k].length && groups.push({ labels: [n], tips: [`วาดเส้นของ${n}ของภาพ เริ่มจากเส้นที่ยาวที่สุดก่อน`], chains: t[k] }));
+  }
+  const tail = details.length ? [{ title: "รายละเอียดเล็ก ๆ", text: "เติมเส้นสั้น ๆ ลวดลาย และรอยพับ ใช้มือเบา ๆ ค่อย ๆ วาดทีละเส้น", chains: details }] : [];
+  const budget = Math.max(1, P.maxSteps - head.length - tail.length);
+  if (groups.length > budget) {
+    const per = Math.ceil(groups.length / budget), merged = [];
+    for (let i = 0; i < groups.length; i += per) { const gs = groups.slice(i, i + per); merged.push({ labels: gs.flatMap((g) => g.labels), tips: gs.flatMap((g) => g.tips), chains: gs.flatMap((g) => g.chains) }); }
+    groups = merged;
+  }
+  const body = groups.map((g) => ({ title: ("วาด" + g.labels.join(" และ ")).slice(0, 34), text: g.tips.filter(Boolean).join(" ") || "เริ่มจากเส้นขอบของส่วนนี้ก่อน แล้วค่อยเติมเส้นด้านใน", chains: g.chains }));
+  return [...head, ...body, ...tail].map((s) => ({ title: s.title, text: s.text, paths: s.paths || s.chains.sort((a, b) => b.len - a.len).map((c) => chainPath(c.pts)) })).filter((s) => s.paths.length);
+}
+function recompute() {
+  try {
+    C.steps = buildSteps();
+    const P = LVP[C.level]; const ml = C.minLen ?? P.minLen;
+    $("#minLen").value = ml; $("#minLenV").textContent = ml;
+    $("#cutBg").disabled = !C.mask;
+    $("#genInfo").textContent = (C.ai ? `AI แบ่งได้ ${(C.ai.parts || []).length} ส่วน` : "ไม่ได้ใช้ AI (แบ่งขั้นตามตำแหน่งเส้น)") + (C.mask ? ` · ตัดพื้นหลังด้วย${C.maskKind === "mask" ? "รูปร่างตัวแบบ" : "กรอบตัวแบบ"}` : "") + ` · ${C.steps.reduce((a, s) => a + s.paths.length, 0)} เส้น`;
+    renderGenPreview();
+  } catch (e) { toast("❌ " + e.message, 3500); }
+}
+let mlT = null;
+$("#minLen").oninput = (e) => { C.minLen = +e.target.value; $("#minLenV").textContent = e.target.value; clearTimeout(mlT); mlT = setTimeout(recompute, 150); };
+$("#cutBg").onchange = (e) => { C.cutBg = e.target.checked; loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); };
+$("#btnGen").onclick = () => generate();
+function regen(dir) { C.level = LV[clamp(LV.indexOf(C.level) + dir, 0, 2)]; C.minLen = null; setLevelUI(); loading(true, "กำลังหาเส้นใหม่..."); setTimeout(() => { recompute(); loading(false); }, 30); }
 async function generate() {
   if (!C.b64) return;
-  if (!navigator.onLine) return toast("ต้องต่อเน็ตตอนให้ AI สร้างขั้นตอน");
   const hint = $("#cName").value.trim();
-  loading(true, "AI กำลังดูภาพและแยกขั้นตอน... (10–40 วินาที)");
-  try {
-    let j;
-    try { j = await aiViaNetlify(hint); }
-    catch (e) { if (e.noFunc && SET.key) j = await aiDirect(hint); else if (e.noFunc) throw new Error("ไม่พบฟังก์ชัน AI บน Netlify — ใส่ Gemini key ในหน้าตั้งค่า"); else throw e; }
-    const steps = cleanSteps(j.steps);
-    if (steps.length < 2) throw new Error("AI แยกขั้นตอนไม่สำเร็จ ลองกดสร้างใหม่");
-    C.steps = steps; C.name = hint || j.name || "ภาพของฉัน"; if (!hint) $("#cName").value = C.name;
-    renderGenPreview();
-  } catch (e) { toast("❌ " + e.message, 4000); }
-  loading(false);
+  C.ai = null; C.mask = null; C.chainCache = {};
+  if (navigator.onLine) {
+    loading(true, "AI กำลังดูภาพ แบ่งส่วนต่าง ๆ... (5–30 วินาที)");
+    try { C.ai = await aiAnalyze(hint); await buildMask(); }
+    catch (e) { toast("AI ใช้ไม่ได้ตอนนี้ (" + e.message + ") — ทำเส้นจากภาพอย่างเดียว", 4000); }
+  }
+  loading(true, "กำลังหาเส้นจากภาพ..."); await sleep(40);
+  C.name = hint || C.ai?.name || "ภาพของฉัน"; if (!hint) $("#cName").value = C.name;
+  recompute(); loading(false);
+  $("#genCtl").classList.remove("hidden");
 }
 function stepSvg(L, upto, withRef) {
   let h = `<svg viewBox="0 0 1000 750">`;
-  if (withRef && L.ref) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.22"/>`;
+  if (withRef && L.ref) h += `<image href="${L.ref}" width="1000" height="750" opacity="0.25"/>`;
   for (let i = 0; i <= upto; i++) for (const d of L.steps[i].paths)
-    h += `<path d="${esc(d)}" fill="none" stroke="${i === upto ? "#ff7a3d" : "#5b6170"}" stroke-width="${i === upto ? 7 : 5}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    h += `<path d="${esc(d)}" fill="none" stroke="${i === upto ? "#ff5a1f" : "#3a3f4b"}" stroke-width="${i === upto ? 5 : 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
   return h + `</svg>`;
 }
 function renderGenPreview() {
@@ -738,6 +992,7 @@ function renderGenPreview() {
   $("#genBtns").classList.remove("hidden");
 }
 async function saveLesson() {
+  if (!C.steps) return;
   const L = { id: uid(), name: $("#cName").value.trim() || C.name, createdAt: Date.now(), steps: C.steps, ref: C.ref };
   L.thumb = lessonThumb(L); L.par = lessonPar(L);
   await DB.put("lessons", L); toast("บันทึกบทเรียนแล้ว 🎉"); go("home");
