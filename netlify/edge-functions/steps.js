@@ -39,6 +39,15 @@ Keep the subject in EXACTLY the same pose, position, size and proportions in the
 Use expressive LINE WEIGHT in shades of gray: dark, heavier lines for the outer silhouette, overlaps and contours on the shadow side; lighter, thinner lines for interior details and forms facing the light.
 Line work only: no hatching, no tonal fills, no color, no text, no border. Pure white background (remove the background scenery). ${lv}`;
 }
+function constructPrompt(kind) { // ต้องตรงกับ index.html / steps.js
+  const head = `You are an expert drawing instructor. Look at this image and plan how an artist would START drawing it from scratch.
+Output a NEW image of exactly the same size and framing that shows ONLY the construction lines for this stage, placed exactly over where the subject is in the original (same position, same size, same pose and perspective) - as if traced on tracing paper laid on top.
+Thin, clean, even BLACK lines on a pure white background. Do NOT draw the subject itself: no outlines of clothing or hair, no details, no shading, no color, no text, no labels.`;
+  if (kind === "forms") return head + `
+STAGE 2 - BASIC 3D FORMS: build the subject out of simple volumes: head as a sphere with the jaw/face plane and a cross-contour center line, neck as a cylinder, rib cage as an egg or box, pelvis as a box/bowl, upper and lower limbs as tapered cylinders, joints as small spheres, hands and feet as simple boxes/wedges. Show perspective with a few cross-contour lines across the forms. For animals use spheres/ovals for chest and hips and cylinders for neck, legs and tail; for objects use boxes, cylinders and cones with perspective guide lines.`;
+  return head + `
+STAGE 1 - GESTURE AND SKELETON: one flowing line of action through the whole pose, the head as a circle/egg with a vertical center line and a horizontal eye line that follow the turn of the head, the spine, the shoulder line and the hip line (showing their tilt), every limb as straight stick lines with small circles at the joints (shoulders, elbows, wrists, hips, knees, ankles), and simple wedges for hands and feet. For animals: line of action, head circle, spine, ribcage and hip circles, legs as stick lines; for objects: the main axis lines and bounding boxes in perspective.`;
+}
 const IMAGINE_STYLE = { // ต้องตรงกับ index.html
   study: "a finished academic graphite pencil study with clear form shading (light, halftone, core shadow, cast shadow)",
   anime: "a clean anime / manga style pencil illustration with crisp contours and simple cel-like gray shading",
@@ -170,6 +179,8 @@ export default async (req) => {
         if (!input.image || input.image.length > 4_000_000) throw new Error("ภาพไม่ถูกต้องหรือใหญ่เกินไป");
         const out = input.mode === "lineart"
           ? await callLineArt(key, input.image, String(input.level || "normal"), String(input.style || "pencil"))
+          : input.mode === "construct"
+          ? await callImageEdit(key, input.image, input.mime || "image/jpeg", constructPrompt(String(input.kind || "skeleton")))
           : input.mode === "erase"
           ? await callImageEdit(key, input.image, input.mime, erasePrompt(String(input.label || "").slice(0, 80), String(input.where || "").slice(0, 120)))
           : await callGemini(key, input.image, String(input.hint || "").slice(0, 60), String(input.style || "pencil"));
