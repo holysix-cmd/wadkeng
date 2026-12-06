@@ -155,6 +155,7 @@ input[type=range]{padding:0;border:0}
         <div class="seg" id="cLevel">
           <button data-l="easy">ง่าย (4 ส่วน)</button><button data-l="normal" class="on">ปกติ (6 ส่วน)</button><button data-l="detail">ละเอียด (9 ส่วน)</button>
         </div>
+        <label class="ck"><input type="checkbox" id="aiCons"> 🧠 ให้ AI วางแผนการวาด: ร่างโครงไม้ขีดและรูปทรง 3 มิติจากภาพจริง</label>
         <button class="pri big" id="btnGen" disabled>✨ สร้างขั้นตอนการวาด</button>
         <div class="muted">แอปจะหาเส้นจากภาพจริง แล้วให้ AI ช่วยแบ่งส่วนและเขียนคำอธิบาย · ครอปให้เหลือเฉพาะตัวที่จะวาด จะได้เส้นที่ดีที่สุด</div>
       </div>
@@ -816,6 +817,7 @@ async function imagine() {
     const url = await aiImagine(text, imgStyle);
     const img = new Image(); img.src = url; await img.decode();
     C.img = img; if (!$("#cName").value.trim()) $("#cName").value = text.slice(0, 40);
+    $("#aiCons").checked = true;
     cropApply(true);
     $("#genOut").innerHTML = "ได้ภาพตัวอย่างแล้ว · กด ✨ สร้างขั้นตอนการวาด (หรือกด 🎨 อีกครั้งเพื่อสุ่มภาพใหม่)";
   } catch (e) { toast("สร้างภาพไม่สำเร็จ: " + (e.message || e)); }
@@ -1297,7 +1299,57 @@ function consStepsFromBoxes(boxes) {
   return [{ title: "โครงร่างรูปทรง", cons: true, kind: "box", text: `${C.ai?.overall_tip ? C.ai.overall_tip + " " : ""}วาดวงรีเบา ๆ บาง ๆ เพื่อกะตำแหน่งและขนาดของแต่ละส่วนก่อน เส้นพวกนี้จะลบทีหลัง`,
     paths: big.map((b) => circ(Math.round((b.x0 + b.x1) / 2), Math.round((b.y0 + b.y1) / 2), Math.round(((b.x1 - b.x0) / 2) * 0.95), Math.round(((b.y1 - b.y0) / 2) * 0.95))) }];
 }
-function consSteps(boxes) { return consStepsFromAI() || consStepsFromBoxes(boxes); }
+function consSteps(boxes) {
+  let out = consStepsFromAI() || consStepsFromBoxes(boxes);
+  const K = C.aicons; if (!K) return out;
+  const tips = C.ai?.construction?.tips || {};
+  out = out.filter((s) => s.kind === "gesture" || s.kind === "prop" || (s.kind === "skel" && !K.skel) || (s.kind === "shapes" && !K.forms));
+  if (K.skel) out.push({ title: "โครงไม้ขีด (AI ร่าง)", cons: true, kind: "skel", text: tips.skeleton || "วางหัวเป็นวงกลมพร้อมเส้นกลางหน้าและเส้นแนวตา แล้วลากเส้นกระดูกสันหลัง เส้นไหล่ เส้นสะโพก แขนขาเป็นเส้นตรงพร้อมจุดข้อต่อ ลากเบา ๆ เร็ว ๆ", paths: K.skel });
+  if (K.forms) out.push({ title: "รูปทรง 3 มิติ (AI ร่าง)", cons: true, kind: "shapes", text: tips.shapes || "สวมปริมาตรลงบนโครง: หัวเป็นทรงกลม อกเป็นทรงไข่ สะโพกเป็นกล่อง แขนขาเป็นทรงกระบอก ใส่เส้นรอบรูปทรง (cross-contour) เพื่อบอกทิศและมุมมอง", paths: K.forms });
+  return out;
+}
+function constructPrompt(kind) { // ต้องตรงกับ index.html / steps.js
+  const head = `You are an expert drawing instructor. Look at this image and plan how an artist would START drawing it from scratch.
+Output a NEW image of exactly the same size and framing that shows ONLY the construction lines for this stage, placed exactly over where the subject is in the original (same position, same size, same pose and perspective) - as if traced on tracing paper laid on top.
+Thin, clean, even BLACK lines on a pure white background. Do NOT draw the subject itself: no outlines of clothing or hair, no details, no shading, no color, no text, no labels.`;
+  if (kind === "forms") return head + `
+STAGE 2 - BASIC 3D FORMS: build the subject out of simple volumes: head as a sphere with the jaw/face plane and a cross-contour center line, neck as a cylinder, rib cage as an egg or box, pelvis as a box/bowl, upper and lower limbs as tapered cylinders, joints as small spheres, hands and feet as simple boxes/wedges. Show perspective with a few cross-contour lines across the forms. For animals use spheres/ovals for chest and hips and cylinders for neck, legs and tail; for objects use boxes, cylinders and cones with perspective guide lines.`;
+  return head + `
+STAGE 1 - GESTURE AND SKELETON: one flowing line of action through the whole pose, the head as a circle/egg with a vertical center line and a horizontal eye line that follow the turn of the head, the spine, the shoulder line and the hip line (showing their tilt), every limb as straight stick lines with small circles at the joints (shoulders, elbows, wrists, hips, knees, ankles), and simple wedges for hands and feet. For animals: line of action, head circle, spine, ribcage and hip circles, legs as stick lines; for objects: the main axis lines and bounding boxes in perspective.`;
+}
+async function aiConstruct(kind) {
+  let j;
+  try {
+    const r = await fetch("/api/steps", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: "construct", image: C.b64, mime: "image/jpeg", kind }) });
+    if (r.status === 404 || r.status === 405) throw Object.assign(new Error("no-func"), { noFunc: true });
+    const t = (await r.text()).trim(); try { j = JSON.parse(t); } catch { throw new Error("ตอบกลับผิดรูปแบบ"); }
+    if (!j.ok) throw new Error(j.error || "AI error");
+  } catch (e) {
+    if (!e.noFunc || !SET.key) throw e;
+    const body = { contents: [{ parts: [{ inline_data: { mime_type: "image/jpeg", data: C.b64 } }, { text: constructPrompt(kind) }] }], generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "4:3" } } };
+    for (const m of ["gemini-3.1-flash-image", "gemini-2.5-flash-image"]) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`, { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": SET.key }, body: JSON.stringify(body) });
+      if (r.status === 404) continue; const jj = await r.json(); if (!r.ok) throw new Error(jj?.error?.message || "Gemini " + r.status);
+      const part = (jj.candidates?.[0]?.content?.parts || []).find((p) => p.inlineData || p.inline_data); if (!part) throw new Error("AI ไม่ได้ส่งภาพกลับมา");
+      const d = part.inlineData || part.inline_data; j = { image: d.data, mime: d.mimeType || d.mime_type }; break;
+    }
+    if (!j) throw new Error("ไม่พบรุ่น Gemini ที่สร้างภาพได้");
+  }
+  return imgToCanvas(j.image, j.mime);
+}
+// กรอบของจุดเส้นในแผนที่ 500x375
+function maskBox(m) { let x0 = EW, y0 = EH, x1 = -1, y1 = -1, n = 0; for (let y = 0; y < EH; y++) for (let x = 0; x < EW; x++) if (m[y * EW + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } return n ? { x0, y0, x1, y1, n } : null; }
+function boxIoU(a, b) { const ix = Math.max(0, Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0)), iy = Math.max(0, Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0)), I = ix * iy, ar = (q) => (q.x1 - q.x0) * (q.y1 - q.y0); return I / Math.max(1, ar(a) + ar(b) - I); }
+// แปลงภาพโครงร่างจาก AI เป็นเส้น (ตรวจว่าวางตรงกับตัวแบบ)
+function consChainsFrom(canvas, subjBox, avoid) {
+  const m = darkMask(canvas), bx = maskBox(m);
+  if (!bx || bx.n < 150) return null;
+  if (subjBox && boxIoU(bx, subjBox) < 0.45) return null; // AI วาดโครงเลื่อนไปจากตัวแบบ
+  let ch = traceEdgeMap(m).filter((c) => c.len >= 18);
+  if (avoid) ch = ch.filter((c) => { let on = 0; for (const p of c.pts) { const x = clamp(Math.round(p[0] / 2), 0, EW - 1), y = clamp(Math.round(p[1] / 2), 0, EH - 1); if (avoid[y * EW + x]) on++; } return on / c.pts.length < 0.7; });
+  ch.sort((a, b) => b.len - a.len); ch = ch.slice(0, 60);
+  return ch.length >= 3 ? { chains: ch, mask: m } : null;
+}
 // ----- น้ำหนักเส้น (line weight) จากความเข้มของลายเส้น -----
 function lineGray() {
   if (C.lineGray && C.lineGray.src === C.line) return C.lineGray.g;
@@ -1477,17 +1529,28 @@ function isLineArt(cv, r) { // ภาพเป็นลายเส้นอย�
 async function generate() {
   if (!C.b64) return;
   const hint = $("#cName").value.trim();
-  C.ai = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.vsteps = null; C.lineGray = null; C.chainCache = {}; C.minLen = null;
+  C.ai = null; C.aicons = null; C.consImgs = null; C.mask = null; C.line = null; C.lineUrl = null; C.stage = null; C.vsteps = null; C.lineGray = null; C.chainCache = {}; C.minLen = null;
   if (navigator.onLine) {
     loading(true, "AI กำลังวาดลายเส้นสะอาดและแบ่งส่วนต่าง ๆ... (15–60 วินาที)");
     const already = isLineArt(C.cv, C.rect);
     if (already) loading(true, "ภาพนี้เป็นลายเส้นอยู่แล้ว ใช้เส้นต้นฉบับ · AI กำลังวิเคราะห์ท่าทางและโครง... (5–30 วินาที)");
+    const useCons = $("#aiCons").checked;
+    if (useCons) loading(true, "AI กำลังวางแผนการวาด: ร่างโครงไม้ขีด รูปทรง 3 มิติ และลายเส้น... (20–70 วินาที)");
+    const consP = useCons ? Promise.allSettled([aiConstruct("skeleton"), aiConstruct("forms")]) : null;
     const [a, l] = await Promise.allSettled([aiAnalyze(hint), already ? Promise.resolve(C.cv) : aiLineArt(C.level)]);
+    if (consP) C.consImgs = await consP;
     if (a.status === "fulfilled") { C.ai = a.value; await buildMask(); }
     if (l.status === "fulfilled") C.line = l.value;
     else toast("AI ทำลายเส้นไม่สำเร็จ (" + (l.reason?.message || "") + ") — ใช้เส้นจากภาพจริงแทน", 4500);
   }
   if (!C.line && isLineArt(C.cv, C.rect)) C.line = C.cv;
+  if (C.consImgs) {
+    const [sk, fm] = C.consImgs, sb = C.line ? maskBox(darkMask(C.line)) : null;
+    const A = sk.status === "fulfilled" ? consChainsFrom(sk.value, sb) : null;
+    const B = fm.status === "fulfilled" ? consChainsFrom(fm.value, sb, A ? dilate(A.mask, 3) : null) : null;
+    if (A || B) C.aicons = { skel: A && A.chains.map((c) => chainPath(c.pts)), forms: B && B.chains.map((c) => chainPath(c.pts)) };
+    else toast("AI ร่างโครงไม่ตรงตัวแบบ — ใช้โครงแบบคำนวณแทน", 3500);
+  }
   C.stage = null;
   if (C.line && C.ai) { try { await buildStages(); } catch (e) { C.stage = null; toast("AI แยกขั้นไม่สำเร็จ (" + e.message + ") — ใช้วิธีแบ่งตามตำแหน่งแทน", 4000); } }
   loading(true, "กำลังหาเส้นจากภาพ..."); await sleep(40);
